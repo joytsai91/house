@@ -1664,14 +1664,15 @@ function pageLogin(params){
   if(ref) state.pendingReferral = ref;
   return `<div class="page">
     <div class="page-head"><div class="eyebrow">Login</div><div class="page-title">登入 CoPass</div>
-      <div class="page-desc">支援 LINE、Google 帳號登入（Apple 為既有選項），手機號碼必填（02、03.1）。</div></div>
+      <div class="page-desc">MVP 階段以 <b>LINE LIFF 為唯一註冊與登入入口</b>；Google／Apple 為 Phase 4 之後才評估的擴充項。</div></div>
     ${state.pendingReferral? `<div class="notice info"><span class="ic">🎉</span><div>你是透過邀請連結進入的（邀請碼 <b>${esc(state.pendingReferral)}</b>），登入完成後將建立邀請關係。</div></div>`:''}
     <div class="stack">
-      ${btn('使用 LINE 帳號登入','socialLogin(\'line\')','btn-block','style="background:#06C755;color:#fff;"')}
-      ${btn('使用 Google 帳號登入','socialLogin(\'google\')','btn-outline btn-block')}
-      ${btn('使用 Apple 繼續','socialLogin(\'apple\')','btn-outline btn-block','style="background:#000;color:#fff;"')}
+      ${btn('以 LINE 帳號繼續（模擬 LIFF 授權）','socialLogin(\'line\')','btn-block','style="background:#06C755;color:#fff;"')}
+      <div style="font-size:11px;color:var(--ink-faint);text-align:center;margin-top:2px;">以下為 Phase 4 之後才評估的登入方式，MVP 不做</div>
+      ${btn('使用 Google 帳號登入（Phase 4 後）','socialLogin(\'google\')','btn-outline btn-block','style="opacity:.55"')}
+      ${btn('使用 Apple 繼續（Phase 4 後）','socialLogin(\'apple\')','btn-outline btn-block','style="opacity:.55"')}
     </div>
-    <div class="notice info"><span class="ic">🔒</span><div>不因 Email 相同自動合併帳戶；已登入者可綁定其他登入方式；解除登入方式後帳戶至少保留一種（03.1）。</div></div>
+    <div class="notice info"><span class="ic">🔒</span><div>取得 LINE 識別後仍需補填手機並完成驗證（03.1）。帳戶資料表保留多來源結構，日後加回 Google／Apple 不需重建帳戶模型；屆時才適用「不因 Email 相同自動合併」與「至少保留一種登入方式」等規則。</div></div>
   </div>`;
 }
 function socialLogin(provider){
@@ -1963,7 +1964,7 @@ function pageAccountSettings(){
       <div class="field"><label>手機號碼</label><input type="tel" value="${esc(s.phone)}" onchange="state.session.phone=this.value; save();" /></div>
     </div>
     <div class="section">
-      <div class="section-title">登入方式（至少保留一種）</div>
+      <div class="section-title">登入方式（至少保留一種）<span class="badge-req req-review">Phase 4 後</span></div>
       <div class="stack">
         ${ALL_PROVIDERS.map(p=>{
           const bound = s.identities.includes(p);

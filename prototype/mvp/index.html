@@ -1054,7 +1054,7 @@ function renderRail(path){
         <dt>手機</dt><dd>${state.session.phone? esc(state.session.phone):'—'}</dd>
       </div>
     </div>
-    <div class="rail-note">依 <code>docs/開發排程與MVP規劃.md</code> 第 3 節「Phase 1」範圍製作。刻意省略贈送、商家自助維護、優惠檔期、邀請碼、商家多帳號、證件審查等 Phase 2–4 功能，藉此讓工程與客戶討論「先做這麼多要花多少」。所有資料為前端模擬（localStorage）。</div>
+    <div class="rail-note">依 <code>docs/開發排程與MVP規劃.md</code> 第 3 節「Phase 1」範圍製作。<b>註冊與登入唯一入口為 LINE LIFF</b>，不含 Google／Apple。刻意省略贈送、商家自助維護、優惠檔期、邀請碼、商家多帳號、證件審查等 Phase 2–4 功能，藉此討論「先做這麼多要花多少」。所有資料為前端模擬（localStorage）。</div>
   `;
 }
 
@@ -1096,7 +1096,7 @@ function quickSetRole(kind){
     if(!myMembership()) createMembership({owner:'me', planId:'basic', months:3, source:'purchase'});
   }
   if(kind==='merchant'){
-    s.loggedIn=true; s.name='商家管理者 Ken'; s.phone='0966-777-888'; s.identities=['google']; s.isPlatformAdmin=false;
+    s.loggedIn=true; s.name='商家管理者 Ken'; s.phone='0966-777-888'; s.identities=['line']; s.isPlatformAdmin=false;
     let m = state.merchants.find(x=>x.__demoOwner);
     if(!m){ m = state.merchants[0]; m.__demoOwner=true; }
     s.merchantId = m.id;
@@ -1618,27 +1618,18 @@ function confirmPhone(){
 }
 
 function pageLogin(params){
-  const ref = params && params.get('ref');
-  if(ref) state.pendingReferral = ref;
   return `<div class="page">
-    <div class="page-head"><div class="eyebrow">Login</div><div class="page-title">登入 CoPass</div>
-      <div class="page-desc">支援 LINE、Google 帳號登入（Apple 為既有選項），手機號碼必填（02、03.1）。</div></div>
-    ${state.pendingReferral? `<div class="notice info"><span class="ic">🎉</span><div>你是透過邀請連結進入的（邀請碼 <b>${esc(state.pendingReferral)}</b>），登入完成後將建立邀請關係。</div></div>`:''}
+    <div class="page-head"><div class="eyebrow">LINE LIFF</div><div class="page-title">登入 CoPass</div>
+      <div class="page-desc">MVP 階段以 <b>LINE LIFF 為唯一註冊與登入入口</b>；Google／Apple 登入不在 MVP 範圍內。</div></div>
+    <div class="notice info"><span class="ic">📱</span><div>正式產品中，此頁會在 LINE App 內以 LIFF 開啟，並自動取得 LINE 使用者識別，不會顯示登入按鈕。此處按鈕僅供 prototype 模擬。</div></div>
     <div class="stack">
-      ${btn('使用 LINE 帳號登入','socialLogin(\'line\')','btn-block','style="background:#06C755;color:#fff;"')}
-      ${btn('使用 Google 帳號登入','socialLogin(\'google\')','btn-outline btn-block')}
-      ${btn('使用 Apple 繼續','socialLogin(\'apple\')','btn-outline btn-block','style="background:#000;color:#fff;"')}
+      ${btn('以 LINE 帳號繼續（模擬 LIFF 授權）','socialLogin(\'line\')','btn-block','style="background:#06C755;color:#fff;"')}
     </div>
-    <div class="notice info"><span class="ic">🔒</span><div>不因 Email 相同自動合併帳戶；已登入者可綁定其他登入方式；解除登入方式後帳戶至少保留一種（03.1）。</div></div>
+    <div class="notice info"><span class="ic">🔒</span><div>取得 LINE 識別後仍需補填手機並完成驗證（03.1）。帳戶資料表仍保留多來源結構，日後要加回 Google／Apple 不需重建帳戶模型。</div></div>
   </div>`;
 }
 function socialLogin(provider){
   doMockLogin(provider);
-  if(state.pendingReferral){
-    redeemReferral(state.pendingReferral, state.session.name);
-    toast('已建立邀請關係 🎉');
-    state.pendingReferral = null;
-  }
   save();
   if(!state.session.phone){
     openPhoneModal(()=>{ save(); toast('登入完成'); navigate(state.session.pendingReturnTo||'/'); render(); });
@@ -1714,7 +1705,7 @@ function pageMerchantApply(){
   const app = mine || getDraftApplication();
   return `<div class="page">
     <div class="page-head"><div class="eyebrow">Merchant Application</div><div class="page-title">申請成為特約商家</div>
-      <div class="page-desc">官網與官方 LINE 開啟同一份申請表。Phase 1 核准後由管理員／客服協助維護商家資料；統編、營業登記、負責人證件審查與商家自助後台留待 Phase 2–4（見 <code>docs/開發排程與MVP規劃.md</code>）。</div></div>
+      <div class="page-desc">官網與官方 LINE 開啟同一份申請表；送出前需先以 LINE LIFF 登入（MVP 唯一入口）。Phase 1 核准後由管理員／客服協助維護商家資料；統編、營業登記、負責人證件審查與商家自助後台留待 Phase 2–4（見 <code>docs/開發排程與MVP規劃.md</code>）。</div></div>
     ${applicationStepperHtml(app)}
 
     <div class="section">
