@@ -1,0 +1,2411 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>CoPass — MVP Phase 1 Prototype</title>
+<meta name="description" content="CoPass Phase 1（核心驗證循環）點擊式 prototype：只包含商家上架、購買、會員卡三步驟，供預算與排程討論使用。" />
+<style>
+/* ============ Tokens ============ */
+:root{
+  --ink:#12203A;
+  --ink-soft:#4B5670;
+  --ink-faint:#7C879E;
+  --paper:#F1F2EC;
+  --surface:#FFFFFF;
+  --surface-2:#E7E8DF;
+  --line:rgba(18,32,58,.12);
+  --line-strong:rgba(18,32,58,.22);
+  --accent:#0F7A8C;
+  --accent-ink:#FFFFFF;
+  --accent-soft:rgba(15,122,140,.12);
+  --accent-2:#D97F2B;
+  --accent-2-soft:rgba(217,127,43,.14);
+  --success:#2E9E5B;
+  --success-soft:rgba(46,158,91,.14);
+  --warning:#B9760F;
+  --warning-soft:rgba(185,118,15,.15);
+  --danger:#C6433C;
+  --danger-soft:rgba(198,67,60,.13);
+  --focus:#0F7A8C;
+  --shadow:0 18px 48px -20px rgba(18,32,58,.35);
+  --font-latin:"Avenir Next","Segoe UI Semibold","Helvetica Neue",system-ui,sans-serif;
+  --font-body:-apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC","Microsoft JhengHei","Segoe UI",sans-serif;
+  --font-mono:ui-monospace,"SFMono-Regular","Menlo","Consolas",monospace;
+  --radius-s:8px;
+  --radius-m:14px;
+  --radius-l:22px;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --ink:#EAF0F5;
+    --ink-soft:#B7C1D4;
+    --ink-faint:#8592A8;
+    --paper:#0A121D;
+    --surface:#101A29;
+    --surface-2:#182338;
+    --line:rgba(234,240,245,.12);
+    --line-strong:rgba(234,240,245,.22);
+    --accent:#4FC4D4;
+    --accent-ink:#062026;
+    --accent-soft:rgba(79,196,212,.16);
+    --accent-2:#F0995C;
+    --accent-2-soft:rgba(240,153,92,.16);
+    --success:#4FC181;
+    --success-soft:rgba(79,193,129,.16);
+    --warning:#E3A23D;
+    --warning-soft:rgba(227,162,61,.16);
+    --danger:#E2685F;
+    --danger-soft:rgba(226,104,95,.16);
+    --shadow:0 18px 48px -18px rgba(0,0,0,.6);
+  }
+}
+:root[data-theme="dark"]{
+  --ink:#EAF0F5;
+  --ink-soft:#B7C1D4;
+  --ink-faint:#8592A8;
+  --paper:#0A121D;
+  --surface:#101A29;
+  --surface-2:#182338;
+  --line:rgba(234,240,245,.12);
+  --line-strong:rgba(234,240,245,.22);
+  --accent:#4FC4D4;
+  --accent-ink:#062026;
+  --accent-soft:rgba(79,196,212,.16);
+  --accent-2:#F0995C;
+  --accent-2-soft:rgba(240,153,92,.16);
+  --success:#4FC181;
+  --success-soft:rgba(79,193,129,.16);
+  --warning:#E3A23D;
+  --warning-soft:rgba(227,162,61,.16);
+  --danger:#E2685F;
+  --danger-soft:rgba(226,104,95,.16);
+  --shadow:0 18px 48px -18px rgba(0,0,0,.6);
+}
+
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;}
+body{
+  background:var(--paper);
+  color:var(--ink);
+  font-family:var(--font-body);
+  -webkit-font-smoothing:antialiased;
+  min-height:100vh;
+}
+img,svg{max-width:100%;display:block;}
+a{color:inherit;}
+button{font-family:inherit;}
+::selection{background:var(--accent-soft);}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:4px;}
+h1,h2,h3,h4{text-wrap:balance;margin:0;}
+.tnum{font-variant-numeric:tabular-nums;}
+
+/* ============ Shell layout ============ */
+.shell{
+  display:grid;
+  grid-template-columns:260px 1fr;
+  gap:28px;
+  max-width:1180px;
+  margin:0 auto;
+  padding:28px 20px 80px;
+  align-items:start;
+}
+/* ---- left rail (spec map) ---- */
+.railwrap{position:sticky;top:20px;display:flex;flex-direction:column;gap:16px;}
+.brand{display:flex;align-items:center;gap:10px;padding:2px 2px 6px;}
+.brand-mark{
+  width:34px;height:34px;border-radius:10px;
+  background:linear-gradient(155deg,var(--accent),var(--accent-2));
+  display:flex;align-items:center;justify-content:center;
+  color:#fff;font-family:var(--font-latin);font-weight:700;font-size:15px;letter-spacing:.02em;
+  flex:none;
+}
+.brand-name{font-family:var(--font-latin);font-weight:700;font-size:19px;letter-spacing:.01em;}
+.brand-sub{font-size:11px;color:var(--ink-faint);letter-spacing:.04em;}
+
+.rail-card{
+  background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-m);
+  padding:14px;
+}
+.rail-title{
+  font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:var(--ink-faint);
+  margin:0 0 10px;font-weight:700;
+}
+.rail-group{margin-bottom:14px;}
+.rail-group:last-child{margin-bottom:0;}
+.rail-group-label{
+  display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;color:var(--ink-soft);margin-bottom:6px;
+}
+.rail-dot{width:7px;height:7px;border-radius:50%;flex:none;}
+.rail-link{
+  display:block;width:100%;text-align:left;background:none;border:none;color:var(--ink);
+  padding:6px 8px 6px 19px;border-radius:8px;font-size:13px;cursor:pointer;line-height:1.5;
+}
+.rail-link:hover{background:var(--surface-2);}
+.rail-link.active{background:var(--accent-soft);color:var(--accent);font-weight:700;}
+
+.rail-note{
+  font-size:11.5px;color:var(--ink-faint);line-height:1.6;padding:2px 4px;
+}
+
+/* ============ Device frame ============ */
+.stage{display:flex;flex-direction:column;align-items:center;gap:14px;min-width:0;}
+.device{
+  width:100%;max-width:430px;
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:26px;
+  box-shadow:var(--shadow);
+  overflow:hidden;
+  display:flex;flex-direction:column;
+  height:min(860px,80vh);
+}
+.device-bar{
+  flex:none;
+  display:flex;align-items:center;gap:8px;
+  padding:10px 12px;
+  border-bottom:1px solid var(--line);
+  background:var(--surface);
+}
+.device-bar-url{
+  flex:1;min-width:0;
+  display:flex;align-items:center;gap:6px;
+  background:var(--surface-2);
+  border-radius:999px;
+  padding:6px 12px;
+  font-family:var(--font-mono);
+  font-size:11.5px;
+  color:var(--ink-soft);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.device-bar-url b{color:var(--ink);font-weight:600;}
+.device-back{
+  flex:none;width:30px;height:30px;border-radius:50%;border:1px solid var(--line);
+  background:var(--surface);color:var(--ink-soft);cursor:pointer;font-size:15px;
+  display:flex;align-items:center;justify-content:center;
+}
+.device-back:disabled{opacity:.3;cursor:default;}
+.role-chip{
+  flex:none;
+  display:flex;align-items:center;gap:5px;
+  padding:6px 10px;border-radius:999px;
+  background:var(--accent-soft);color:var(--accent);
+  font-size:11.5px;font-weight:700;white-space:nowrap;cursor:pointer;border:none;
+}
+.device-body{
+  flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;
+  background:var(--paper);
+  scrollbar-width:thin;
+}
+.device-tabbar{
+  flex:none;display:flex;border-top:1px solid var(--line);background:var(--surface);
+}
+.tab-btn{
+  flex:1;background:none;border:none;padding:9px 2px 10px;cursor:pointer;
+  display:flex;flex-direction:column;align-items:center;gap:3px;color:var(--ink-faint);font-size:10.5px;
+}
+.tab-btn .ico{font-size:17px;line-height:1;}
+.tab-btn.active{color:var(--accent);}
+
+.stage-hint{font-size:12px;color:var(--ink-faint);text-align:center;max-width:430px;}
+
+/* ============ Page content ============ */
+.page{padding:18px 18px 30px;display:flex;flex-direction:column;gap:18px;}
+.page-head{display:flex;flex-direction:column;gap:4px;}
+.eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:var(--accent);font-weight:700;}
+.page-title{font-size:21px;font-weight:800;letter-spacing:-.01em;}
+.page-desc{font-size:13px;color:var(--ink-soft);line-height:1.6;}
+
+.section{display:flex;flex-direction:column;gap:10px;}
+.section-title{font-size:14px;font-weight:800;display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.section-title .more{font-size:12px;color:var(--accent);font-weight:700;cursor:pointer;background:none;border:none;font-family:inherit;}
+
+.card{
+  background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-m);
+  padding:14px;
+}
+.card + .card{margin-top:0;}
+.stack{display:flex;flex-direction:column;gap:10px;}
+.row{display:flex;align-items:center;gap:10px;}
+.row.between{justify-content:space-between;}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+
+/* Hero */
+.hero{
+  border-radius:var(--radius-l);
+  padding:22px 18px;
+  background:
+    radial-gradient(120% 140% at 100% 0%, rgba(217,127,43,.30), transparent 55%),
+    linear-gradient(155deg,var(--ink) 0%, #0B1626 100%);
+  color:#F4F7FA;
+  display:flex;flex-direction:column;gap:12px;
+  position:relative;overflow:hidden;
+}
+:root:not([data-theme="dark"]) .hero{
+  background:
+    radial-gradient(120% 140% at 100% 0%, rgba(217,127,43,.35), transparent 55%),
+    linear-gradient(155deg,#122644 0%, #0A1830 100%);
+}
+.hero .kicker{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#8FD9E2;font-weight:700;}
+.hero h1{font-size:23px;line-height:1.32;font-weight:800;}
+.hero p{font-size:13px;color:#C9D5E2;line-height:1.65;margin:0;}
+.hero-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:2px;}
+
+.btn{
+  appearance:none;border:none;cursor:pointer;font-family:inherit;
+  border-radius:999px;padding:10px 18px;font-size:13.5px;font-weight:700;
+  display:inline-flex;align-items:center;gap:6px;justify-content:center;
+  transition:transform .12s ease;
+}
+.btn:active{transform:scale(.97);}
+.btn-primary{background:var(--accent);color:var(--accent-ink);}
+.btn-accent2{background:var(--accent-2);color:#fff;}
+.btn-ghost{background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.35);}
+.btn-outline{background:transparent;color:var(--ink);border:1px solid var(--line-strong);}
+.btn-soft{background:var(--accent-soft);color:var(--accent);}
+.btn-danger{background:var(--danger-soft);color:var(--danger);}
+.btn-block{width:100%;}
+.btn-sm{padding:7px 13px;font-size:12.5px;}
+.btn[disabled]{opacity:.45;cursor:not-allowed;}
+.link-btn{background:none;border:none;color:var(--accent);font-weight:700;font-size:13px;cursor:pointer;padding:0;font-family:inherit;}
+
+/* Pills / badges */
+.pill{
+  display:inline-flex;align-items:center;gap:5px;
+  padding:3px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.01em;
+  white-space:nowrap;
+}
+.pill .dot{width:6px;height:6px;border-radius:50%;}
+.tone-neutral{background:var(--surface-2);color:var(--ink-soft);}
+.tone-accent{background:var(--accent-soft);color:var(--accent);}
+.tone-accent2{background:var(--accent-2-soft);color:var(--accent-2);}
+.tone-success{background:var(--success-soft);color:var(--success);}
+.tone-warning{background:var(--warning-soft);color:var(--warning);}
+.tone-danger{background:var(--danger-soft);color:var(--danger);}
+
+/* Merchant card */
+.mchip{
+  width:44px;height:44px;border-radius:12px;flex:none;
+  display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:16px;
+  font-family:var(--font-latin);
+}
+.merchant-card{
+  display:flex;gap:12px;background:var(--surface);border:1px solid var(--line);
+  border-radius:var(--radius-m);padding:12px;cursor:pointer;text-align:left;width:100%;font-family:inherit;
+}
+.merchant-card:hover{border-color:var(--line-strong);}
+.merchant-card .mc-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;}
+.merchant-card .mc-name{font-size:14.5px;font-weight:800;}
+.merchant-card .mc-meta{font-size:11.5px;color:var(--ink-faint);}
+.merchant-card .mc-tags{display:flex;gap:5px;flex-wrap:wrap;margin-top:2px;}
+
+.field{display:flex;flex-direction:column;gap:5px;}
+.field label{font-size:12px;font-weight:700;color:var(--ink-soft);}
+.field .hint{font-size:11px;color:var(--ink-faint);}
+input[type="text"],input[type="email"],input[type="tel"],input[type="number"],input[type="date"],select,textarea{
+  width:100%;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);
+  border-radius:var(--radius-s);padding:9px 11px;font-size:13.5px;font-family:inherit;
+}
+textarea{resize:vertical;min-height:64px;}
+.search-bar{
+  display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--line-strong);
+  border-radius:999px;padding:8px 14px;
+}
+.search-bar input{border:none;background:none;padding:0;flex:1;}
+.chips{display:flex;gap:7px;overflow-x:auto;padding-bottom:2px;}
+.chip{
+  flex:none;padding:6px 13px;border-radius:999px;border:1px solid var(--line-strong);background:var(--surface);
+  font-size:12.5px;font-weight:600;cursor:pointer;color:var(--ink-soft);
+}
+.chip.active{background:var(--ink);color:var(--paper);border-color:var(--ink);}
+:root:not([data-theme="dark"]) .chip.active{background:var(--accent);border-color:var(--accent);color:#fff;}
+
+.stat-tile{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-m);padding:12px;display:flex;flex-direction:column;gap:3px;}
+.stat-num{font-size:22px;font-weight:800;font-family:var(--font-latin);}
+.stat-label{font-size:11px;color:var(--ink-faint);}
+.stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+
+.hr{height:1px;background:var(--line);border:none;margin:2px 0;}
+
+.list-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);}
+.list-row:last-child{border-bottom:none;}
+.list-row .lr-main{display:flex;flex-direction:column;gap:2px;min-width:0;}
+.list-row .lr-title{font-size:13.5px;font-weight:700;}
+.list-row .lr-sub{font-size:11.5px;color:var(--ink-faint);}
+
+table{width:100%;border-collapse:collapse;font-size:12.5px;}
+th{text-align:left;font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-faint);padding:6px 8px;border-bottom:1px solid var(--line);}
+td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top;}
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:var(--radius-m);}
+.table-wrap table{min-width:520px;}
+
+.tabs-strip{display:flex;gap:4px;overflow-x:auto;background:var(--surface-2);padding:4px;border-radius:999px;}
+.tabs-strip button{
+  flex:none;border:none;background:none;padding:7px 13px;border-radius:999px;font-size:12.5px;font-weight:700;
+  color:var(--ink-soft);cursor:pointer;font-family:inherit;
+}
+.tabs-strip button.active{background:var(--surface);color:var(--accent);box-shadow:0 1px 2px rgba(0,0,0,.08);}
+
+.stepper{display:flex;align-items:flex-start;gap:0;}
+.step{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;position:relative;}
+.step .sdot{width:22px;height:22px;border-radius:50%;background:var(--surface-2);color:var(--ink-faint);display:flex;align-items:center;justify-content:center;font-size:10.5px;font-weight:800;border:2px solid var(--surface-2);}
+.step.done .sdot{background:var(--success);border-color:var(--success);color:#fff;}
+.step.now .sdot{background:var(--accent);border-color:var(--accent);color:#fff;}
+.step .slabel{font-size:10px;color:var(--ink-faint);text-align:center;line-height:1.3;}
+.step.now .slabel,.step.done .slabel{color:var(--ink);font-weight:700;}
+.step::before{content:"";position:absolute;top:11px;left:-50%;width:100%;height:2px;background:var(--surface-2);z-index:-1;}
+.step:first-child::before{display:none;}
+.step.done::before{background:var(--success);}
+
+/* member card */
+.mcard{
+  border-radius:20px;padding:20px;color:#fff;position:relative;overflow:hidden;
+  background:linear-gradient(150deg,#0F7A8C 0%,#123A52 60%,#0B1626 120%);
+  box-shadow:0 16px 34px -14px rgba(15,122,140,.55);
+  display:flex;flex-direction:column;gap:16px;min-height:190px;
+}
+.mcard.invalid{background:linear-gradient(150deg,#5C6472 0%,#33394A 65%,#1E2230 120%);box-shadow:0 16px 34px -14px rgba(0,0,0,.5);}
+.mcard-top{display:flex;justify-content:space-between;align-items:flex-start;}
+.mcard-brand{font-family:var(--font-latin);font-weight:800;font-size:16px;letter-spacing:.02em;}
+.mcard-plan{font-size:10.5px;opacity:.85;letter-spacing:.05em;text-transform:uppercase;}
+.mcard-status{align-self:flex-start;}
+.mcard-mid{display:flex;flex-direction:column;gap:2px;}
+.mcard-name{font-size:18px;font-weight:800;}
+.mcard-id{font-family:var(--font-mono);font-size:11px;opacity:.75;}
+.mcard-bottom{display:flex;justify-content:space-between;align-items:flex-end;font-size:11px;opacity:.9;}
+.mcard-bottom .tnum{font-size:12px;}
+.mcard-clock{font-family:var(--font-mono);font-size:11px;opacity:.85;}
+
+.notice{border-radius:var(--radius-m);padding:12px 14px;font-size:12.5px;line-height:1.6;display:flex;gap:9px;}
+.notice.info{background:var(--accent-soft);color:var(--ink);}
+.notice.warn{background:var(--warning-soft);color:var(--ink);}
+.notice.danger{background:var(--danger-soft);color:var(--ink);}
+.notice .ic{flex:none;}
+
+.empty{
+  text-align:center;padding:34px 16px;color:var(--ink-faint);font-size:13px;display:flex;flex-direction:column;gap:6px;align-items:center;
+}
+
+/* Modal */
+.modal-backdrop{
+  position:fixed;inset:0;background:rgba(10,15,25,.55);backdrop-filter:blur(2px);
+  display:flex;align-items:flex-end;justify-content:center;z-index:200;
+}
+@media (min-width:640px){.modal-backdrop{align-items:center;}}
+.modal{
+  background:var(--surface);border-radius:20px 20px 0 0;padding:20px 20px 26px;max-width:420px;width:100%;
+  max-height:88vh;overflow-y:auto;box-shadow:var(--shadow);
+}
+@media (min-width:640px){.modal{border-radius:20px;}}
+.modal h3{font-size:16px;font-weight:800;margin-bottom:4px;}
+.modal-close{position:sticky;top:0;float:right;background:var(--surface-2);border:none;border-radius:50%;width:26px;height:26px;cursor:pointer;color:var(--ink-soft);font-size:13px;}
+
+/* toast */
+.toast-wrap{position:fixed;left:0;right:0;bottom:18px;display:flex;flex-direction:column;align-items:center;gap:8px;z-index:300;pointer-events:none;}
+.toast{
+  background:var(--ink);color:var(--paper);padding:10px 16px;border-radius:999px;font-size:12.5px;font-weight:600;
+  box-shadow:0 10px 24px -8px rgba(0,0,0,.4);opacity:0;transform:translateY(6px);transition:all .25s ease;
+}
+:root:not([data-theme="dark"]) .toast{background:#1B2A40;color:#F2F5F8;}
+.toast.show{opacity:1;transform:translateY(0);}
+
+/* dev console */
+.devbtn{
+  position:fixed;right:18px;bottom:18px;z-index:150;
+  background:var(--ink);color:var(--paper);border:none;border-radius:999px;
+  padding:11px 16px;font-size:12.5px;font-weight:700;cursor:pointer;box-shadow:var(--shadow);
+  display:flex;align-items:center;gap:7px;
+}
+:root:not([data-theme="dark"]) .devbtn{background:#1B2A40;color:#fff;}
+.devpanel{
+  position:fixed;right:18px;bottom:70px;z-index:150;width:300px;max-width:calc(100vw - 36px);
+  background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);
+  padding:14px;display:flex;flex-direction:column;gap:12px;max-height:70vh;overflow-y:auto;
+}
+.devpanel h4{font-size:11.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--ink-faint);margin-bottom:8px;}
+.devgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px;}
+.devgrid .btn{width:100%;}
+
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:12px;}
+.kv dt{color:var(--ink-faint);}
+.kv dd{margin:0;font-weight:600;}
+
+.footer-note{font-size:11px;color:var(--ink-faint);text-align:center;line-height:1.6;padding:8px 4px 0;}
+
+.badge-req{font-size:10px;padding:2px 7px;border-radius:6px;font-weight:700;}
+.req-auto{background:var(--success-soft);color:var(--success);}
+.req-review{background:var(--warning-soft);color:var(--warning);}
+
+/* ============ Responsive overrides (kept last so they win the cascade) ============ */
+@media (max-width:900px){
+  .shell{grid-template-columns:1fr;padding:14px 12px 90px;}
+  .railwrap{display:none;}
+}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<div id="modal-root"></div>
+<div id="toast-root" class="toast-wrap"></div>
+
+<script>
+/* =========================================================================
+   CoPass MVP — Prototype (mock front-end only, no real backend/auth/payment)
+   Single-file demo used to walk the spec's P0 journeys and state machines.
+   ========================================================================= */
+
+/* ---------------- utils ---------------- */
+const $ = (sel,root=document)=>root.querySelector(sel);
+let uidSeq = 1000;
+const uid = (p='id')=>`${p}_${(uidSeq++).toString(36)}`;
+const NOW = ()=> Date.now();
+const DAY = 86400000;
+const money = n => 'NT$' + Math.round(n).toLocaleString('zh-Hant-TW');
+const fmtDate = t => t? new Date(t).toLocaleDateString('zh-Hant-TW',{year:'numeric',month:'2-digit',day:'2-digit'}) : '—';
+const fmtDateTime = t => t? new Date(t).toLocaleString('zh-Hant-TW',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}) : '—';
+const esc = s => String(s??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function toast(msg, tone=''){
+  const wrap = $('#toast-root');
+  const t = document.createElement('div');
+  t.className='toast';
+  t.textContent = msg;
+  wrap.appendChild(t);
+  requestAnimationFrame(()=> t.classList.add('show'));
+  setTimeout(()=>{ t.classList.remove('show'); setTimeout(()=>t.remove(),300); }, 2600);
+}
+
+function track(name, detail){
+  state.analyticsEvents.unshift({id:uid('ev'), name, detail: detail||{}, at:NOW()});
+  state.analyticsEvents = state.analyticsEvents.slice(0,80);
+}
+function audit(actor, action, target, detail){
+  state.auditLogs.unshift({id:uid('log'), actor, action, target, detail: detail||'', at: NOW()});
+}
+
+/* ---------------- seed data ---------------- */
+const CATS = ['餐飲','咖啡輕食','美容美髮','健身運動','親子育兒','書店文具','電影娛樂','生活服務'];
+const CITIES = {
+  '台北市':['大安區','信義區','中山區','萬華區'],
+  '新北市':['板橋區','新莊區','永和區'],
+  '台中市':['西區','北屯區'],
+  '高雄市':['苓雅區','鼓山區'],
+};
+const MCOLORS = ['#0F7A8C','#D97F2B','#5B6EE1','#C6433C','#2E9E5B','#8A5FD9','#B9760F','#2E7FBF'];
+
+function pick(arr,i){return arr[i%arr.length];}
+
+function seedMerchants(){
+  const names = [
+    ['山那邊咖啡','咖啡輕食','台北市','大安區'],
+    ['晴光豆花坊','餐飲','台北市','萬華區'],
+    ['貳樓炭火燒肉','餐飲','新北市','板橋區'],
+    ['好樣髮藝工作室','美容美髮','台北市','中山區'],
+    ['壯健運動空間','健身運動','新北市','新莊區'],
+    ['小樹苗親子空間','親子育兒','台中市','西區'],
+    ['轉角書店','書店文具','台北市','信義區'],
+    ['星光影音生活館','電影娛樂','高雄市','苓雅區'],
+    ['潔淨洗衣工坊','生活服務','新北市','永和區'],
+    ['海線單車俱樂部','健身運動','高雄市','鼓山區'],
+    ['木質系選物店','書店文具','台中市','北屯區'],
+    ['日日野餐咖啡','咖啡輕食','台北市','信義區'],
+  ];
+  return names.map((n,i)=>{
+    const id = uid('m');
+    const branchCount = 1 + (i%3===0?1:0);
+    const branches = Array.from({length:branchCount}).map((_,bi)=>({
+      id: uid('br'),
+      name: bi===0? n[0]+'（本店）' : n[0]+'（'+n[2]+bi+'店）',
+      city:n[2], district:n[3],
+      address: `${n[3]}示範路${20+i}號${bi+1}樓`,
+      phone:'02-2' + (1000+i).toString().padStart(4,'0')+ '-' + (100+bi).toString(),
+      hours:'11:00–21:00（週一公休）',
+      hasOffer:true,
+    }));
+    return {
+      id, slug:'m'+i+'-'+encodeURIComponent(n[0]).slice(0,6),
+      name:n[0], category:n[1], city:n[2], district:n[3],
+      color: pick(MCOLORS,i),
+      intro: `${n[0]} 是深耕${n[2]}${n[3]}的在地特約商家，以真材實料與細緻服務著稱。加入 CoPass 後提供會員兩項長期優惠。`,
+      phone: branches[0].phone,
+      website:'https://example-'+ (i+1)+'.tw',
+      social:{fb:true, ig:i%2===0},
+      mapsQuery: `${n[0]} ${n[2]}${n[3]}`,
+      branches,
+      offers:[
+        {id:uid('of'), name:'會員 9 折優惠', content:'出示有效會員卡，全店消費享 9 折（酒精性飲品除外）', restriction:'不可與其他優惠併用', status:'published'},
+        {id:uid('of'), name:'招牌品項升級', content:'指定招牌品項免費升級大份量一次／單次消費', restriction:'每帳單限用一次', status:'published'},
+      ],
+      campaign: null, // Phase 1 不含優惠檔期（見 docs/開發排程與MVP規劃.md Phase 2）
+      status:'active', applicationStatus:'approved', featured: i<4,
+      createdAt: NOW() - (400-i*10)*DAY,
+      taxId: (10000000+i*137).toString(),
+      businessRegUploaded:true, ownerIdUploaded:true,
+      members:[{id:uid('mu'), name:'負責人・'+n[0], email:'owner'+i+'@example.tw', role:'owner'}],
+    };
+  });
+}
+
+function seedApplications(){
+  return [
+    {
+      id: uid('app'), status:'submitted',
+      brand:'河岸洗車生活館', applicantName:'林先生', phone:'0912-345-678', email:'demo-river@example.tw',
+      companyName:'河岸生活有限公司', taxId:'12345678', category:'生活服務',
+      businessRegUploaded:true, ownerIdUploaded:true,
+      intro:'提供手洗車與居家清潔到府服務，主打友善環境的清潔劑。',
+      color: pick(MCOLORS,20),
+      branches:[{id:uid('br'), name:'河岸洗車（三重店）', city:'新北市', district:'三重區', address:'重新路一段88號', phone:'02-28881234', hours:'09:00–19:00', hasOffer:true}],
+      offers:[
+        {id:uid('of'), name:'會員洗車 85 折', content:'出示會員卡，手洗車全項目 85 折', restriction:'預約制，需提前一日預約'},
+        {id:uid('of'), name:'居家清潔首購折抵', content:'首次居家清潔預約折抵 NT$200', restriction:'限新客戶'},
+      ],
+      agreedTerms:true,
+      submittedAt: NOW()-2*DAY,
+      history:[{status:'draft', at:NOW()-4*DAY, by:'河岸洗車生活館'},{status:'submitted', at:NOW()-2*DAY, by:'河岸洗車生活館'}],
+    },
+    {
+      id: uid('app'), status:'changes_requested',
+      brand:'鹿角甜點實驗室', applicantName:'陳小姐', phone:'0933-222-111', email:'demo-deer@example.tw',
+      companyName:'鹿角甜點工作室', taxId:'87654321', category:'餐飲',
+      businessRegUploaded:true, ownerIdUploaded:false,
+      intro:'手作法式甜點與訂製蛋糕。',
+      color: pick(MCOLORS,21),
+      branches:[{id:uid('br'), name:'鹿角甜點（公館店）', city:'台北市', district:'大安區', address:'羅斯福路四段1號', phone:'02-23621111', hours:'12:00–20:00', hasOffer:true}],
+      offers:[
+        {id:uid('of'), name:'甜點單品 9 折', content:'出示會員卡，甜點單品享 9 折', restriction:''},
+        {id:uid('of'), name:'', content:'', restriction:''},
+      ],
+      agreedTerms:true,
+      submittedAt: NOW()-6*DAY,
+      history:[{status:'draft', at:NOW()-9*DAY, by:'鹿角甜點實驗室'},{status:'submitted', at:NOW()-6*DAY, by:'鹿角甜點實驗室'},
+        {status:'changes_requested', at:NOW()-5*DAY, by:'管理員 Ivy', reason:'第二項優惠內容未填寫完整，請補充內容與限制條件。'}],
+    },
+  ];
+}
+
+/* ---------------- state ---------------- */
+const LS_KEY = 'copass_prototype_v1';
+
+function freshState(){
+  return {
+    plans:[
+      {id:'basic', name:'基礎方案', price:60, tagline:'兩項特約優惠 ＋ 有效檔期優惠', onSale:true,
+        features:['所有特約商家兩項長期優惠','商家有效檔期優惠','會員卡即時顯示']},
+      {id:'advanced', name:'進階方案', price:150, tagline:'進階權益由後台功能旗標設定', onSale:true,
+        features:['基礎方案所有權益','進階權益（尚未設定差異）']},
+    ],
+    planSettings:{
+      conbiniPeriods:[1,3,6,12],
+      handlingFee:15,
+      feeBearer:'consumer', // 'consumer' | 'platform'
+    },
+    merchants: seedMerchants(),
+    applications: seedApplications(),
+    orders:[], subscriptions:[], gifts:[], memberships:[], auditLogs:[], analyticsEvents:[],
+    notifications:[],
+    invitedFriends:[], pendingReferral:null,
+    session:{
+      loggedIn:false, name:'', phone:'', email:'', identities:[],
+      merchantId:null,      // 若已核准，管理的商家 id
+      applicationId:null,   // 進行中的申請 id
+      isPlatformAdmin:false,
+      pendingReturnTo:'#/',
+      inviteCode:null,
+    },
+  };
+}
+
+let state = load();
+function load(){
+  try{
+    const raw = localStorage.getItem(LS_KEY);
+    if(raw) return JSON.parse(raw);
+  }catch(e){}
+  return freshState();
+}
+function save(){ try{ localStorage.setItem(LS_KEY, JSON.stringify(state)); }catch(e){} }
+function resetDemo(){ localStorage.removeItem(LS_KEY); state = freshState(); toast('示範資料已重置'); render(); }
+
+function myMerchant(){ return state.merchants.find(m=>m.id===state.session.merchantId) || null; }
+function myApplication(){ return state.applications.find(a=>a.id===state.session.applicationId) || null; }
+function myMembership(){
+  const active = state.memberships.filter(m=>m.owner==='me').sort((a,b)=>b.startAt-a.startAt);
+  return active[0] || null;
+}
+function myOrders(){ return state.orders.filter(o=>o.owner==='me').sort((a,b)=>b.createdAt-a.createdAt); }
+function myGifts(){ return state.gifts.filter(g=>g.owner==='me').sort((a,b)=>b.createdAt-a.createdAt); }
+
+function membershipEffectiveStatus(m){
+  if(!m) return null;
+  if(m.status==='revoked' || m.status==='suspended') return m.status;
+  const now = NOW();
+  if(now < m.startAt) return 'pending';
+  if(now > m.endAt) return 'expired';
+  if(m.endAt - now < 7*DAY) return 'expiring';
+  return 'active';
+}
+
+/* ---------------- router ---------------- */
+const routeHistory = [];
+let historyIndex = -1;
+function currentPath(){ return location.hash.slice(1) || '/'; }
+function navigate(path, {replace=false}={}){
+  if(replace){ history.replaceState(null,'', '#'+path); }
+  else{ location.hash = path; }
+}
+function setQueryParam(base, key, value){
+  const cur = currentPath().split('?')[1] || '';
+  const p = new URLSearchParams(cur);
+  if(value) p.set(key, value); else p.delete(key);
+  const qs = p.toString();
+  navigate(base + (qs? '?'+qs : ''));
+}
+window.addEventListener('hashchange', ()=>{ render(); $('.device-body') && ($('.device-body').scrollTop=0); });
+
+/* ---------------- auth / role helpers ---------------- */
+function requireLogin(returnTo){
+  if(!state.session.loggedIn){
+    state.session.pendingReturnTo = returnTo || currentPath();
+    navigate('/login');
+    return false;
+  }
+  return true;
+}
+const PROVIDER_LABEL = {line:'LINE', google:'Google', apple:'Apple'};
+function doMockLogin(provider, phone){
+  const isNew = !state.session.loggedIn;
+  state.session.loggedIn = true;
+  state.session.name = state.session.name || (PROVIDER_LABEL[provider] + ' 使用者');
+  state.session.phone = phone || state.session.phone;
+  if(!state.session.identities.includes(provider)) state.session.identities.push(provider);
+  if(isNew){ track('account_registered',{provider}); }
+  track('social_login_succeeded',{provider});
+  audit(state.session.name, '登入成功', 'auth', `透過 ${PROVIDER_LABEL[provider]} 登入`);
+}
+function doLogout(){
+  audit(state.session.name||'訪客','登出','auth','');
+  state.session.loggedIn=false;
+  state.session.name=''; state.session.phone=''; state.session.identities=[];
+  state.session.isPlatformAdmin=false;
+  save(); navigate('/', {replace:false}); toast('已登出');
+}
+
+/* ---------------- invite code (追加需求) ---------------- */
+function generateInviteCode(name){
+  const base = (name||'COPASS').replace(/[^a-zA-Z0-9一-鿿]/g,'').slice(0,2).toUpperCase() || 'CP';
+  return base + Math.random().toString(36).slice(2,6).toUpperCase();
+}
+function getMyInviteCode(){
+  if(!state.session.inviteCode) state.session.inviteCode = generateInviteCode(state.session.name);
+  return state.session.inviteCode;
+}
+function redeemReferral(code, friendName){
+  state.invitedFriends.unshift({id:uid('inv'), code, name: friendName || ('朋友_'+Math.random().toString(36).slice(2,6)), at:NOW()});
+  audit(friendName||'新使用者','透過邀請連結加入','invite', code);
+}
+
+/* ---------------- fee calculation (9.5) ---------------- */
+function calcAmounts(planPrice, months, billing){
+  const membership_amount = planPrice * months;
+  const ps = state.planSettings;
+  const handling_fee = billing==='conbini' && ps.feeBearer==='consumer' ? ps.handlingFee : 0;
+  const gross_amount = membership_amount + handling_fee;
+  const processor_fee = Math.round(billing==='card' ? gross_amount*0.028 : ps.handlingFee*0.4);
+  const platformBearsFee = billing==='conbini' && ps.feeBearer==='platform' ? ps.handlingFee : 0;
+  const settlement_amount = gross_amount - processor_fee - platformBearsFee;
+  return {membership_amount, handling_fee, gross_amount, processor_fee, settlement_amount, fee_bearer: ps.feeBearer};
+}
+
+/* ---------------- purchase / gift / membership lifecycle ---------------- */
+function createMembership({owner, planId, months, source, startAt}){
+  const plan = state.plans.find(p=>p.id===planId);
+  const start = startAt || NOW();
+  // stacking: if an active/expiring membership already exists for same owner, extend from its end
+  const existing = state.memberships.filter(m=>m.owner===owner && ['pending','active','expiring','grace'].includes(membershipEffectiveStatus(m)));
+  const base = existing.length ? Math.max(...existing.map(m=>m.endAt), start) : start;
+  const mem = {
+    id: uid('mem'), owner, planId, planName:plan.name,
+    source, // purchase | gift
+    status:'active',
+    startAt: start, endAt: base + months*30*DAY,
+    autoRenew: source==='purchase',
+    createdAt: NOW(),
+  };
+  state.memberships.unshift(mem);
+  track('membership_activated', {planId, months, source});
+  return mem;
+}
+
+function purchaseSelf({planId, billing, months}){
+  const plan = state.plans.find(p=>p.id===planId);
+  track('checkout_started', {planId, billing});
+  const amounts = calcAmounts(plan.price, billing==='card'?1:months, billing);
+  const order = {
+    id: uid('ord'), owner:'me', type:'self', planId, planName:plan.name, billing,
+    months: billing==='card'?1:months, amounts, status:'paid', createdAt: NOW(),
+  };
+  state.orders.unshift(order);
+  track('payment_succeeded', {orderId:order.id, amount:amounts.gross_amount});
+  audit(state.session.name,'付款成功（模擬伺服器回呼）', order.id, `${plan.name} · ${money(amounts.gross_amount)}`);
+  if(billing==='card'){
+    const sub = {id:uid('sub'), owner:'me', planId, status:'active', nextChargeAt: NOW()+30*DAY, createdAt: NOW()};
+    state.subscriptions.unshift(sub);
+    order.subscriptionId = sub.id;
+  }
+  const mem = createMembership({owner:'me', planId, months: billing==='card'?1:months, source:'purchase'});
+  mem.autoRenew = billing==='card'; // Phase 1 只有超商預付，不自動續訂
+  state.notifications.unshift({id:uid('no'), type:'付款成功', channel:'email', to: state.session.email||'demo@mail.tw', at:NOW(), status:'sent'});
+  return {order, mem};
+}
+
+function cancelSubscription(sub){
+  sub.status='cancelled';
+  track('subscription_cancelled', {subscriptionId:sub.id});
+  audit(state.session.name,'取消自動續訂', sub.id, '當期到期日前仍維持有效');
+  toast('已取消自動續訂，當期到期前仍可使用');
+}
+
+function createGift({planId, months, recipientEmail}){
+  const plan = state.plans.find(p=>p.id===planId);
+  const amounts = calcAmounts(plan.price, months, 'conbini');
+  const order = {id:uid('ord'), owner:'me', type:'gift', planId, planName:plan.name, billing:'conbini', months, amounts, status:'paid', createdAt: NOW()};
+  state.orders.unshift(order);
+  track('payment_succeeded', {orderId:order.id, amount:amounts.gross_amount});
+  const gift = {
+    id: uid('gift'), owner:'me', orderId:order.id, planId, planName:plan.name, months,
+    token: uid('tok')+Math.random().toString(36).slice(2,8),
+    status:'available', recipientEmail: recipientEmail||'', createdAt: NOW(), expiresAt: NOW()+90*DAY,
+  };
+  state.gifts.unshift(gift);
+  track('gift_purchased', {giftId:gift.id});
+  audit(state.session.name,'購買贈送資格', gift.id, `${plan.name} × ${months} 個月`);
+  return gift;
+}
+
+function claimGift(gift){
+  gift.status='claimed';
+  gift.claimedBy = state.session.name;
+  gift.claimedAt = NOW();
+  const mem = createMembership({owner:'me', planId:gift.planId, months:gift.months, source:'gift'});
+  track('gift_claimed', {giftId:gift.id});
+  audit(state.session.name,'領取贈送會員資格', gift.id, `${gift.planName} × ${gift.months} 個月`);
+  return mem;
+}
+
+/* ---------------- merchant application lifecycle ---------------- */
+function blankApplication(){
+  return {
+    id: uid('app'), status:'draft',
+    brand:'', applicantName: state.session.name||'', phone: state.session.phone||'', email:'',
+    companyName:'', taxId:'', category: CATS[0],
+    businessRegUploaded:false, ownerIdUploaded:false,
+    intro:'', color: pick(MCOLORS, state.applications.length+3),
+    branches:[{id:uid('br'), name:'', city:'台北市', district:'大安區', address:'', phone:'', hours:'', hasOffer:true}],
+    offers:[{id:uid('of'), name:'', content:'', restriction:''},{id:uid('of'), name:'', content:'', restriction:''}],
+    agreedTerms:false,
+    history:[{status:'draft', at:NOW(), by: state.session.name||'申請人'}],
+  };
+}
+function submitApplication(app){
+  app.status='submitted';
+  app.submittedAt = NOW();
+  app.history.push({status:'submitted', at:NOW(), by: state.session.name});
+  if(!state.applications.find(a=>a.id===app.id)) state.applications.unshift(app);
+  state.session.applicationId = app.id;
+  track('merchant_application_submitted', {applicationId:app.id});
+  audit(state.session.name,'送出商家申請', app.id, app.brand);
+  toast('已送出申請，等待審核');
+}
+function adminDecideApplication(app, decision, reason){
+  const actor = 'Ivy（平台管理員）';
+  if(decision==='approved'){
+    app.status='approved';
+    app.history.push({status:'approved', at:NOW(), by:actor, reason});
+    const merchant = {
+      id: uid('m'), slug:'m'+state.merchants.length+'-'+encodeURIComponent(app.brand).slice(0,6),
+      name:app.brand, category:app.category, city:app.branches[0]?.city||'台北市', district:app.branches[0]?.district||'',
+      color:app.color, intro:app.intro, phone:app.branches[0]?.phone||'', website:'', social:{fb:false,ig:false},
+      mapsQuery:`${app.brand} ${app.branches[0]?.city||''}`,
+      branches: app.branches, offers: app.offers.map(o=>({...o,status:'published'})), campaign:null,
+      status:'active', applicationStatus:'approved', featured:false, createdAt: NOW(), applicationId: app.id,
+      taxId: app.taxId, businessRegUploaded: app.businessRegUploaded, ownerIdUploaded: app.ownerIdUploaded,
+      members:[{id:uid('mu'), name: app.applicantName, email: app.email, role:'owner'}],
+    };
+    state.merchants.unshift(merchant);
+    if(app.__isMine){ state.session.merchantId = merchant.id; state.session.applicationId=null; }
+    track('merchant_application_approved', {applicationId:app.id, merchantId:merchant.id});
+    audit(actor,'核准商家申請', app.id, `建立商家 ${merchant.name}`);
+    toast(`已核准「${app.brand}」並發布商家頁`);
+  } else if(decision==='rejected'){
+    app.status='rejected';
+    app.history.push({status:'rejected', at:NOW(), by:actor, reason});
+    audit(actor,'拒絕商家申請', app.id, reason||'');
+    toast('已拒絕申請');
+  } else {
+    app.status='changes_requested';
+    app.history.push({status:'changes_requested', at:NOW(), by:actor, reason});
+    audit(actor,'要求補件', app.id, reason||'');
+    toast('已要求申請人補件');
+  }
+}
+function resubmitApplication(app){
+  app.status='submitted';
+  app.history.push({status:'submitted', at:NOW(), by: state.session.name});
+  audit(state.session.name,'補件後重新送審', app.id, '');
+  toast('已重新送審');
+}
+
+/* which merchant fields are auto vs review (6.3) */
+const MERCHANT_REVIEW_FIELDS = new Set(['name','city','district_main']);
+function updateMerchantField(m, field, value, needsReview){
+  if(needsReview){
+    m.pendingChange = m.pendingChange || {};
+    m.pendingChange[field] = value;
+    m.applicationStatus = 'changes_pending';
+    audit(state.session.name,'提交商家資料修改（待審）', m.id, `${field} → ${value}`);
+    toast('此欄位需重新審核，已送出待審');
+  } else {
+    m[field] = value;
+    audit(state.session.name,'更新商家資料（即時生效）', m.id, `${field} → ${value}`);
+    toast('已更新');
+  }
+}
+function adminApproveMerchantChange(m){
+  if(m.pendingChange){
+    Object.assign(m, m.pendingChange);
+    m.pendingChange=null; m.applicationStatus='approved';
+    audit('Ivy（平台管理員）','核准商家資料修改', m.id, '');
+    toast('已核准修改並上線');
+  }
+}
+function submitCampaignDraft(m, campaign){
+  campaign.status='in_review';
+  m.pendingCampaign = campaign;
+  audit(state.session.name,'送出優惠檔期審核', m.id, campaign.title);
+  toast('檔期已送審');
+}
+function adminPublishCampaign(m){
+  if(m.pendingCampaign){
+    m.campaign = {...m.pendingCampaign, status:'published'};
+    m.pendingCampaign = null;
+    audit('Ivy（平台管理員）','核准並發布優惠檔期', m.id, m.campaign.title);
+    toast('檔期已發布');
+  }
+}
+function adminSetMerchantStatus(m, status, reason){
+  m.status = status;
+  audit('Ivy（平台管理員）', status==='paused'?'暫停商家合作':status==='active'?'恢復商家合作':'終止商家合作', m.id, reason||'');
+  toast('已更新商家狀態：'+status);
+}
+function adminAdjustMembership(mem, action, reason){
+  const actor='Ivy（平台管理員）';
+  if(action==='extend'){ mem.endAt += 30*DAY; audit(actor,'人工延長會員資格 30 天', mem.id, reason); }
+  if(action==='suspend'){ mem.status='suspended'; audit(actor,'暫停會員資格', mem.id, reason); }
+  if(action==='revoke'){ mem.status='revoked'; audit(actor,'撤銷會員資格', mem.id, reason); }
+  if(action==='reactivate'){ mem.status='active'; audit(actor,'恢復會員資格', mem.id, reason); }
+  toast('已更新會員資格狀態');
+}
+function adminRefundOrder(order, reason){
+  order.status='refunded';
+  order.amounts.refunded_amount = order.amounts.gross_amount;
+  audit('Ivy（平台管理員）','執行退款', order.id, reason||'');
+  toast('已標記退款完成');
+}
+
+/* ---------------- UI atoms ---------------- */
+const PILL_TONE = {
+  draft:'neutral', submitted:'accent', changes_requested:'warning', approved:'success', rejected:'danger',
+  active:'success', paused:'warning', terminated:'danger',
+  pending:'neutral', awaiting_payment:'accent', paid:'success', failed:'danger', expired:'neutral', cancelled:'neutral', refund_pending:'warning', refunded:'accent2',
+  pending_authorization:'accent', past_due:'warning', ended:'neutral',
+  expiring:'warning', grace:'warning', suspended:'danger', revoked:'danger',
+  available:'accent', claimed:'success',
+  in_review:'accent', published:'success', archived:'neutral',
+  queued:'neutral', sent:'success',
+};
+const STATUS_LABEL = {
+  draft:'草稿', submitted:'已送審', changes_requested:'待補件', approved:'已核准', rejected:'已拒絕',
+  active:'有效', paused:'暫停', terminated:'終止',
+  pending:'待處理', awaiting_payment:'待付款', paid:'已付款', failed:'失敗', expired:'已過期', cancelled:'已取消',
+  refund_pending:'退款處理中', refunded:'已退款',
+  pending_authorization:'待授權', past_due:'逾期', ended:'已結束',
+  expiring:'即將到期', grace:'寬限期', suspended:'已停權', revoked:'已撤銷',
+  available:'可領取', claimed:'已領取',
+  in_review:'審核中', published:'已發布', archived:'已封存',
+  queued:'待送出', sent:'已送出',
+};
+function pill(status, label){
+  const tone = PILL_TONE[status] || 'neutral';
+  return `<span class="pill tone-${tone}"><span class="dot" style="background:currentColor"></span>${esc(label||STATUS_LABEL[status]||status)}</span>`;
+}
+function btn(label, onclick, cls='btn-outline', extra=''){
+  return `<button class="btn ${cls}" onclick="${onclick}" ${extra}>${label}</button>`;
+}
+function fieldRow(labelHtml, node){
+  return `<div class="field"><label>${labelHtml}</label>${node}</div>`;
+}
+function reviewBadge(needsReview){
+  return needsReview ? `<span class="badge-req req-review">須重新審核</span>` : `<span class="badge-req req-auto">可直接更新</span>`;
+}
+
+/* modal system */
+let modalCloseCb = null;
+function openModal(html, onClose){
+  modalCloseCb = onClose||null;
+  $('#modal-root').innerHTML = `<div class="modal-backdrop" onmousedown="if(event.target===this) closeModal()">
+    <div class="modal" role="dialog" aria-modal="true">${html}</div>
+  </div>`;
+}
+function closeModal(){
+  $('#modal-root').innerHTML='';
+  if(modalCloseCb){ const cb=modalCloseCb; modalCloseCb=null; cb(); }
+}
+function promptReason(title, desc, onConfirm){
+  openModal(`
+    <button class="modal-close" onclick="closeModal()">✕</button>
+    <h3>${esc(title)}</h3>
+    <p style="font-size:12.5px;color:var(--ink-soft);margin:4px 0 12px;">${desc||''}</p>
+    <div class="field"><label>原因 / 備註（將寫入稽核紀錄）</label><textarea id="reason-input" placeholder="請輸入原因"></textarea></div>
+    <div class="row" style="margin-top:12px;gap:8px;">
+      <button class="btn btn-outline" style="flex:1" onclick="closeModal()">取消</button>
+      <button class="btn btn-primary" style="flex:1" onclick="window.__reasonConfirm()">確認</button>
+    </div>
+  `);
+  window.__reasonConfirm = ()=>{
+    const v = $('#reason-input').value.trim();
+    if(!v){ toast('請輸入原因'); return; }
+    closeModal();
+    onConfirm(v);
+  };
+}
+
+/* ---------------- shell chrome ---------------- */
+const SECTIONS = [
+  {key:'public', label:'公開網站／會員', dot:'var(--accent)', items:[
+    ['/','首頁'],['/merchants','商家列表'],['/plans','會員方案'],
+    ['/card','會員卡'],['/merchant/apply','商家申請'],['/account','會員中心'],
+  ]},
+  {key:'merchant', label:'商家區', dot:'var(--accent-2)', items:[
+    ['/merchant','商家狀態（唯讀）'],
+  ]},
+  {key:'admin', label:'管理區', dot:'#8A5FD9', items:[
+    ['/admin','商家審核＋稽核'],
+  ]},
+];
+
+function roleLabel(){
+  const s = state.session;
+  if(s.isPlatformAdmin) return '平台管理員檢視';
+  if(!s.loggedIn) return '訪客';
+  if(s.merchantId) return '商家管理者';
+  const eff = membershipEffectiveStatus(myMembership());
+  if(eff==='active'||eff==='expiring') return '有效會員';
+  return '一般帳戶';
+}
+
+function renderShell(){
+  const path = currentPath();
+  const root = $('#root');
+  root.innerHTML = `
+    <div class="shell">
+      <div class="railwrap">
+        ${renderRail(path)}
+      </div>
+      <div class="stage">
+        <div class="device">
+          <div class="device-bar">
+            <button class="device-back" onclick="history.back()" title="返回">‹</button>
+            <div class="device-bar-url">copass.tw<b>${esc(path)}</b></div>
+            <button class="role-chip" onclick="toggleDev(true)">${esc(roleLabel())}</button>
+          </div>
+          <div class="device-body" id="device-body"></div>
+          ${renderTabbar(path)}
+        </div>
+        <div class="stage-hint">這是模擬瀏覽器視窗中的響應式網站；下方「Prototype 控制台」可切換身分與測試資料，非正式產品介面。</div>
+      </div>
+    </div>
+    ${renderDevConsole()}
+  `;
+  $('#device-body').innerHTML = renderPage(path);
+}
+
+function renderRail(path){
+  return `
+    <div class="brand">
+      <div class="brand-mark">CP</div>
+      <div><div class="brand-name">CoPass</div><div class="brand-sub">Phase 1 · 核心驗證版</div></div>
+    </div>
+    <div class="notice info" style="margin:0;"><span class="ic">🧪</span><div><b>這是 Phase 1（MVP 核心驗證）版本</b>，只包含「商家上架 → 購買 → 出示會員卡」這條驗證循環，見 <code>docs/開發排程與MVP規劃.md</code>。完整版（含贈送、商家自助、完整後台等 Phase 2–4 功能）另見 <a href="../index.html" style="color:var(--accent);font-weight:700;">完整 prototype →</a></div></div>
+    <div class="rail-card">
+      <div class="rail-title">功能地圖（Phase 1）</div>
+      ${SECTIONS.map(sec=>`
+        <div class="rail-group">
+          <div class="rail-group-label"><span class="rail-dot" style="background:${sec.dot}"></span>${sec.label}</div>
+          ${sec.items.map(([p,label])=>`<button class="rail-link ${path===p?'active':''}" onclick="navigate('${p}')">${label}</button>`).join('')}
+        </div>
+      `).join('')}
+    </div>
+    <div class="rail-card">
+      <div class="rail-title">目前模擬身分</div>
+      <div class="kv">
+        <dt>角色</dt><dd>${esc(roleLabel())}</dd>
+        <dt>帳號</dt><dd>${state.session.loggedIn? esc(state.session.name):'未登入'}</dd>
+        <dt>手機</dt><dd>${state.session.phone? esc(state.session.phone):'—'}</dd>
+      </div>
+    </div>
+    <div class="rail-note">依 <code>docs/開發排程與MVP規劃.md</code> 第 3 節「Phase 1」範圍製作。刻意省略贈送、商家自助維護、優惠檔期、邀請碼、商家多帳號、證件審查等 Phase 2–4 功能，藉此讓工程與客戶討論「先做這麼多要花多少」。所有資料為前端模擬（localStorage）。</div>
+  `;
+}
+
+function renderTabbar(path){
+  const inWorkspace = path.startsWith('/merchant') || path.startsWith('/admin');
+  if(inWorkspace) return '';
+  const tabs = [
+    ['/','首頁','🏠'],
+    ['/merchants','商家','🔎'],
+    ['/plans','方案','🪪'],
+    ['/card','會員卡','💳'],
+    [state.session.loggedIn?'/account':'/login','我的','👤'],
+  ];
+  return `<div class="device-tabbar">
+    ${tabs.map(([p,label,ico])=>{
+      const active = path===p || (p==='/account' && path.startsWith('/account'));
+      return `<button class="tab-btn ${active?'active':''}" onclick="navigate('${p}')"><span class="ico">${ico}</span>${label}</button>`;
+    }).join('')}
+  </div>`;
+}
+
+/* ---------------- dev console ---------------- */
+let devOpen = false;
+function toggleDev(force){
+  devOpen = typeof force==='boolean'? force : !devOpen;
+  render();
+}
+function quickSetRole(kind){
+  const s = state.session;
+  if(kind==='guest'){
+    s.loggedIn=false; s.name=''; s.phone=''; s.identities=[]; s.isPlatformAdmin=false; s.merchantId=null;
+  }
+  if(kind==='member-none'){
+    s.loggedIn=true; s.name='示範會員 Amy'; s.phone='0955-000-111'; s.identities=['line']; s.isPlatformAdmin=false; s.merchantId=null;
+    state.memberships = state.memberships.filter(m=>m.owner!=='me');
+  }
+  if(kind==='member-active'){
+    s.loggedIn=true; s.name='示範會員 Amy'; s.phone='0955-000-111'; s.identities=['line']; s.isPlatformAdmin=false; s.merchantId=null;
+    if(!myMembership()) createMembership({owner:'me', planId:'basic', months:3, source:'purchase'});
+  }
+  if(kind==='merchant'){
+    s.loggedIn=true; s.name='商家管理者 Ken'; s.phone='0966-777-888'; s.identities=['google']; s.isPlatformAdmin=false;
+    let m = state.merchants.find(x=>x.__demoOwner);
+    if(!m){ m = state.merchants[0]; m.__demoOwner=true; }
+    s.merchantId = m.id;
+  }
+  if(kind==='admin'){
+    s.loggedIn=true; s.name='Ivy（平台管理員）'; s.isPlatformAdmin=true;
+  }
+  save(); toggleDev(true); navigate(kind==='merchant'?'/merchant':kind==='admin'?'/admin':'/');
+  toast('已切換模擬身分：'+roleLabel());
+}
+function devAdvanceExpiry(kind){
+  const m = myMembership();
+  if(!m){ toast('目前沒有會員資格可調整'); return; }
+  if(kind==='expiring') m.endAt = NOW()+5*DAY;
+  if(kind==='expired') m.endAt = NOW()-1*DAY;
+  if(kind==='grace'){ m.endAt = NOW()-1*DAY; m.status='active'; }
+  if(kind==='reset') m.endAt = NOW()+30*DAY;
+  save(); render(); toast('已模擬時間快轉');
+}
+function renderDevConsole(){
+  return `
+    <button class="devbtn" onclick="toggleDev()">🛠️ Prototype 控制台${devOpen?' ✕':''}</button>
+    ${devOpen? `
+      <div class="devpanel">
+        <div>
+          <h4>快速切換身分（測試捷徑）</h4>
+          <div class="devgrid">
+            <button class="btn btn-sm btn-outline" onclick="quickSetRole('guest')">訪客</button>
+            <button class="btn btn-sm btn-outline" onclick="quickSetRole('member-none')">一般帳戶</button>
+            <button class="btn btn-sm btn-outline" onclick="quickSetRole('member-active')">有效會員</button>
+            <button class="btn btn-sm btn-outline" onclick="quickSetRole('merchant')">商家管理者</button>
+          </div>
+          <div style="margin-top:6px;"><button class="btn btn-sm btn-soft btn-block" onclick="quickSetRole('admin')">平台管理員</button></div>
+        </div>
+        <div>
+          <h4>會員卡時間模擬</h4>
+          <div class="devgrid">
+            <button class="btn btn-sm btn-outline" onclick="devAdvanceExpiry('reset')">恢復有效</button>
+            <button class="btn btn-sm btn-outline" onclick="devAdvanceExpiry('expiring')">快轉：即將到期</button>
+            <button class="btn btn-sm btn-outline" onclick="devAdvanceExpiry('expired')">快轉：已過期</button>
+            <button class="btn btn-sm btn-outline" onclick="devAdvanceExpiry('grace')">快轉：寬限期</button>
+          </div>
+        </div>
+        <div>
+          <h4>資料</h4>
+          <button class="btn btn-sm btn-danger btn-block" onclick="if(confirm('重置所有示範資料？')) resetDemo()">重置示範資料</button>
+        </div>
+        <div class="rail-note">此控制台僅供 prototype 走查使用，正式產品不會出現。</div>
+      </div>
+    `:''}
+  `;
+}
+
+/* ---------------- router dispatch ---------------- */
+function renderPage(path){
+  try{
+    const [base, qs] = path.split('?');
+    const params = new URLSearchParams(qs||'');
+    const seg = base.split('/').filter(Boolean);
+    if(base==='/' ) return pageHome();
+    if(base==='/merchants') return pageMerchantList(params);
+    if(seg[0]==='merchants' && seg[1]) return pageMerchantDetail(seg[1]);
+    if(base==='/plans') return pagePlans();
+    if(base==='/buy') return pageBuy(params);
+    if(base==='/merchant/apply') return pageMerchantApply();
+    if(base==='/card') return pageCard(params);
+    if(base==='/login') return pageLogin(params);
+    if(base==='/faq') return pageStatic('faq');
+    if(base==='/terms') return pageStatic('terms');
+    if(base==='/privacy') return pageStatic('privacy');
+    if(base==='/account') return pageAccountHome();
+    if(base==='/merchant') return pageMerchantWorkspace(params);
+    if(base==='/admin') return pageAdmin(params);
+    return pageNotFound(path);
+  }catch(err){
+    console.error(err);
+    return `<div class="page"><div class="notice danger"><span class="ic">⚠️</span><div>畫面發生錯誤：${esc(err.message)}</div></div></div>`;
+  }
+}
+function pageNotFound(path){
+  return `<div class="page"><div class="empty"><div style="font-size:26px;">🔍</div><div>找不到頁面 ${esc(path)}</div>${btn('回首頁',"navigate('/')","btn-primary")}</div></div>`;
+}
+
+/* ================= PUBLIC PAGES ================= */
+function merchantCardHtml(m){
+  return `
+  <button class="merchant-card" onclick="navigate('/merchants/${m.slug}')">
+    <div class="mchip" style="background:${m.color}">${esc(m.name.slice(0,1))}</div>
+    <div class="mc-body">
+      <div class="mc-name">${esc(m.name)}</div>
+      <div class="mc-meta">${esc(m.category)} · ${esc(m.city)}${esc(m.district)}</div>
+      <div class="mc-tags">
+        ${m.campaign? `<span class="pill tone-accent2">檔期中</span>`:''}
+        <span class="pill tone-neutral">2 項長期優惠</span>
+      </div>
+    </div>
+  </button>`;
+}
+
+function pageHome(){
+  track('merchant_page_viewed', {page:'home'});
+  const featured = state.merchants.filter(m=>m.featured && m.status==='active').slice(0,4);
+  return `<div class="page">
+    <div class="hero">
+      <div class="kicker">跨商家付費會員卡 · Phase 1</div>
+      <h1>一張 CoPass，暢享合作商家兩項長期優惠</h1>
+      <p>加入會員後，向特約商家出示數位會員卡，即可依商家公告條件享有優惠。</p>
+      <div class="hero-actions">
+        ${btn('立即購買會員',"navigate('/plans')",'btn-primary')}
+      </div>
+    </div>
+
+    <div class="search-bar" onclick="navigate('/merchants')" style="cursor:pointer;">
+      <span>🔎</span><span style="color:var(--ink-faint);font-size:13px;">搜尋商家、類別或地區…</span>
+    </div>
+
+    <div class="section">
+      <div class="section-title">精選特約商家 <button class="more" onclick="navigate('/merchants')">查看全部</button></div>
+      <div class="stack">${featured.map(merchantCardHtml).join('')}</div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">會員方案</div>
+      <div class="grid2">
+        ${state.plans.map(p=>`
+          <div class="card">
+            <div style="font-size:12px;color:var(--ink-faint);">${esc(p.name)}</div>
+            <div style="font-size:19px;font-weight:800;margin:2px 0 6px;">${money(p.price)}<span style="font-size:11px;color:var(--ink-faint);font-weight:600;">／月</span></div>
+            ${btn('查看方案',`navigate('/plans')`,'btn-soft btn-sm btn-block')}
+          </div>
+        `).join('')}
+      </div>
+    </div>
+
+    <div class="card stack">
+      <div class="row between">
+        <div>
+          <div style="font-weight:800;font-size:14px;">是特約商家嗎？</div>
+          <div style="font-size:12px;color:var(--ink-soft);">免費加入，維持兩項優惠即可曝光給付費會員</div>
+        </div>
+      </div>
+      ${btn('申請成為特約商家',"navigate('/merchant/apply')",'btn-accent2 btn-block')}
+    </div>
+
+    <div class="footer-note">
+      <a href="javascript:void 0" onclick="navigate('/merchant/apply')">商家合作／上架申請</a> ·
+      <a href="javascript:void 0" onclick="navigate('/faq')">FAQ</a> ·
+      <a href="javascript:void 0" onclick="navigate('/terms')">服務條款</a> ·
+      <a href="javascript:void 0" onclick="navigate('/privacy')">隱私權政策</a>
+    </div>
+  </div>`;
+}
+
+function pageMerchantList(params){
+  const q = (params.get('q')||'').trim();
+  const cat = params.get('cat')||'';
+  const city = params.get('city')||'';
+  const onlyCampaign = params.get('campaign')==='1';
+  track('merchant_search_performed', {q,cat,city,onlyCampaign});
+  let list = state.merchants.filter(m=>m.status==='active' && m.applicationStatus==='approved');
+  if(q) list = list.filter(m=> m.name.includes(q) || m.category.includes(q) || m.city.includes(q) || m.district.includes(q));
+  if(cat) list = list.filter(m=>m.category===cat);
+  if(city) list = list.filter(m=>m.city===city);
+  if(onlyCampaign) list = list.filter(m=>!!m.campaign);
+  list = list.sort((a,b)=> (b.featured-a.featured) || (b.createdAt-a.createdAt));
+
+  return `<div class="page">
+    <div class="page-head">
+      <div class="eyebrow">Merchants</div>
+      <div class="page-title">商家列表</div>
+      <div class="page-desc">依關鍵字、類別、縣市／行政區與有效檔期搜尋（05.2）。</div>
+    </div>
+    <div class="search-bar">
+      <span>🔎</span>
+      <input type="text" placeholder="搜尋商家名稱、類別、地區" value="${esc(q)}"
+        oninput="clearTimeout(window.__st); window.__st=setTimeout(()=>setQueryParam('/merchants','q',this.value),280)" />
+    </div>
+    <div class="chips">
+      <button class="chip ${!cat?'active':''}" onclick="setQueryParam('/merchants','cat','')">全部類別</button>
+      ${CATS.map(c=>`<button class="chip ${cat===c?'active':''}" onclick="setQueryParam('/merchants','cat','${c}')">${c}</button>`).join('')}
+    </div>
+    <div class="chips">
+      <button class="chip ${!city?'active':''}" onclick="setQueryParam('/merchants','city','')">全部縣市</button>
+      ${Object.keys(CITIES).map(c=>`<button class="chip ${city===c?'active':''}" onclick="setQueryParam('/merchants','city','${c}')">${c}</button>`).join('')}
+      <button class="chip ${onlyCampaign?'active':''}" onclick="setQueryParam('/merchants','campaign','${onlyCampaign?'':'1'}')">🔥 有效檔期中</button>
+    </div>
+    <div class="row between"><div style="font-size:12px;color:var(--ink-faint);">共 ${list.length} 間商家</div></div>
+    <div class="stack">
+      ${list.length? list.map(merchantCardHtml).join('') : `<div class="empty">沒有符合條件的商家</div>`}
+    </div>
+    <div class="footer-note">還沒加入嗎？<a href="javascript:void 0" onclick="navigate('/merchant/apply')">申請成為特約商家 →</a></div>
+  </div>`;
+}
+
+function pageMerchantDetail(slug){
+  const m = state.merchants.find(x=>x.slug===slug);
+  if(!m) return pageNotFound('/merchants/'+slug);
+  track('merchant_page_viewed', {merchantId:m.id});
+  const mapUrl = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(m.mapsQuery);
+  return `<div class="page">
+    <div class="hero" style="background:linear-gradient(150deg, ${m.color} 0%, #10202f 130%);padding-top:26px;">
+      <div class="mchip" style="background:rgba(255,255,255,.18);width:52px;height:52px;font-size:20px;">${esc(m.name.slice(0,1))}</div>
+      <h1 style="margin-top:6px;">${esc(m.name)}</h1>
+      <div class="row" style="gap:8px;flex-wrap:wrap;">
+        <span class="pill" style="background:rgba(255,255,255,.16);color:#fff;">${esc(m.category)}</span>
+        <span class="pill" style="background:rgba(255,255,255,.16);color:#fff;">${esc(m.city)}${esc(m.district)}</span>
+      </div>
+    </div>
+
+    <div class="card"><div style="font-size:13px;line-height:1.7;">${esc(m.intro)}</div></div>
+
+    ${m.campaign? `
+      <div class="card" style="border-color:var(--accent-2);background:var(--accent-2-soft);">
+        <div class="row between">${pill('published','有效檔期')}<span style="font-size:11px;color:var(--ink-faint);">至 ${fmtDate(m.campaign.end)}</span></div>
+        <div style="font-weight:800;margin-top:6px;">${esc(m.campaign.title)}</div>
+        <div style="font-size:12.5px;color:var(--ink-soft);margin-top:3px;">${esc(m.campaign.content)}</div>
+      </div>` : ''}
+
+    <div class="section">
+      <div class="section-title">兩項長期優惠</div>
+      <div class="stack">
+        ${m.offers.map(o=>`
+          <div class="card">
+            <div style="font-weight:800;font-size:13.5px;">🎫 ${esc(o.name)}</div>
+            <div style="font-size:12.5px;color:var(--ink-soft);margin-top:3px;">${esc(o.content)}</div>
+            ${o.restriction? `<div style="font-size:11px;color:var(--ink-faint);margin-top:4px;">限制：${esc(o.restriction)}</div>`:''}
+          </div>`).join('')}
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">分店資訊</div>
+      <div class="stack">
+        ${m.branches.map(b=>`
+          <div class="card">
+            <div class="row between"><b style="font-size:13px;">${esc(b.name)}</b>
+              <a href="${mapUrl}" target="_blank" rel="noopener" class="link-btn" onclick="track('merchant_page_viewed',{action:'open_maps'})">在 Google 地圖開啟 ↗</a>
+            </div>
+            <div style="font-size:12px;color:var(--ink-soft);margin-top:3px;">${esc(b.address)}</div>
+            <div style="font-size:11.5px;color:var(--ink-faint);margin-top:2px;">${esc(b.phone)} · ${esc(b.hours)}</div>
+          </div>`).join('')}
+      </div>
+    </div>
+
+    <div class="notice info"><span class="ic">ℹ️</span><div>地址按鈕僅開啟外部 Google Maps 連結，本產品不做站內定位與距離排序（05.2）。</div></div>
+
+    ${btn('查看方案並購買會員',"navigate('/plans')",'btn-primary btn-block')}
+  </div>`;
+}
+
+function pageCampaigns(){
+  const list = state.merchants.filter(m=>m.campaign && m.status==='active');
+  return `<div class="page">
+    <div class="page-head"><div class="eyebrow">Campaigns</div><div class="page-title">優惠檔期</div>
+      <div class="page-desc">檔期是商家頁公開的限時會員權益，不需領取、不存入帳戶、不核銷（05.3）。</div></div>
+    <div class="stack">
+      ${list.map(m=>`
+        <div class="card" style="cursor:pointer" onclick="navigate('/merchants/${m.slug}')">
+          <div class="row between">${pill('published','進行中')}<span style="font-size:11px;color:var(--ink-faint);">${fmtDate(m.campaign.start)} – ${fmtDate(m.campaign.end)}</span></div>
+          <div style="font-weight:800;margin-top:6px;">${esc(m.campaign.title)}</div>
+          <div style="font-size:12.5px;color:var(--ink-soft);margin:3px 0;">${esc(m.campaign.content)}</div>
+          <div style="font-size:11.5px;color:var(--ink-faint);">${esc(m.name)} · ${esc(m.city)}${esc(m.district)}</div>
+        </div>`).join('')}
+    </div>
+  </div>`;
+}
+
+function planCardHtml(p, opts={}){
+  const disabled = !p.onSale;
+  return `<div class="card stack" style="${opts.highlight?'border-color:var(--accent);':''}">
+    <div class="row between">
+      <div style="font-weight:800;font-size:15px;">${esc(p.name)}</div>
+      ${!p.onSale? pill('paused','暫停販售'):''}
+    </div>
+    <div style="font-size:24px;font-weight:800;">${money(p.price)}<span style="font-size:12px;color:var(--ink-faint);font-weight:600;">／月</span></div>
+    <div style="font-size:12px;color:var(--ink-soft);">${esc(p.tagline)}</div>
+    <ul style="margin:0;padding-left:18px;font-size:12px;color:var(--ink-soft);display:flex;flex-direction:column;gap:3px;">
+      ${p.features.map(f=>`<li>${esc(f)}</li>`).join('')}
+    </ul>
+    ${btn(disabled?'暫停販售中':'選擇此方案',`navigate('/buy?plan=${p.id}')`, disabled?'btn-outline':'btn-primary btn-block', disabled?'disabled':'')}
+  </div>`;
+}
+
+function pagePlans(){
+  track('plan_selected', {view:'list'});
+  return `<div class="page">
+    <div class="page-head"><div class="eyebrow">Plans</div><div class="page-title">會員方案</div>
+      <div class="page-desc">方案資料化，兩方案共用同一套訂單、付款、資格與會員卡邏輯（08.1）。</div></div>
+    <div class="stack">${state.plans.map(p=>planCardHtml(p)).join('')}</div>
+  </div>`;
+}
+
+function pageBuy(params){
+  const planId = params.get('plan') || 'basic';
+  const plan = state.plans.find(p=>p.id===planId) || state.plans[0];
+  const billing = 'conbini'; // Phase 1 只做一種付款方式，先驗證願不願意付費（見規劃文件第 3 節）
+  const months = Number(params.get('months')||state.planSettings.conbiniPeriods[0]);
+  const amounts = calcAmounts(plan.price, months, billing);
+
+  const body = `<div class="page">
+    <div class="page-head"><div class="eyebrow">Checkout</div><div class="page-title">購買會員資格</div>
+      <div class="page-desc">Phase 1 先只做超商一次性預付，信用卡自動續訂留待 Phase 2（依轉換率數據決定優先順序）。</div></div>
+
+    <div class="card">
+      <div class="row between"><b>${esc(plan.name)}</b><span class="tnum" style="font-weight:800;">${money(plan.price)}／月</span></div>
+      <button class="link-btn" style="margin-top:6px;" onclick="navigate('/plans')">更換方案</button>
+    </div>
+
+    <div class="field">
+      <label>預付期間</label>
+      <select onchange="setQueryParam('/buy','months',this.value)">
+        ${state.planSettings.conbiniPeriods.map(mo=>`<option value="${mo}" ${months===mo?'selected':''}>${mo} 個月</option>`).join('')}
+      </select>
+      <div class="hint">超商代碼一次性付款，不自動續訂。</div>
+    </div>
+
+    <div class="card stack">
+      <div class="section-title" style="font-size:12.5px;">金額明細</div>
+      <div class="row between"><span style="font-size:12.5px;color:var(--ink-soft);">會員資格價格</span><span class="tnum">${money(amounts.membership_amount)}</span></div>
+      ${amounts.handling_fee? `<div class="row between"><span style="font-size:12.5px;color:var(--ink-soft);">超商處理費（消費者負擔）</span><span class="tnum">${money(amounts.handling_fee)}</span></div>`:''}
+      <hr class="hr" />
+      <div class="row between"><b>應付總額</b><b class="tnum">${money(amounts.gross_amount)}</b></div>
+    </div>
+
+    ${btn('產生超商繳費代碼', `startCheckout('${plan.id}','${billing}',${months})`, 'btn-primary btn-block')}
+    <div class="footer-note">付款完成僅認金流伺服器回呼，畫面上的「成功」為模擬回呼觸發（09.1）。</div>
+  </div>`;
+  return body;
+}
+
+function startCheckout(planId, billing, months){
+  if(!requireLogin('/buy?plan='+planId+'&billing='+billing+'&months='+months)) return;
+  if(!state.session.phone){ openPhoneModal(()=>startCheckout(planId,billing,months)); return; }
+  openModal(`
+    <button class="modal-close" onclick="closeModal()">✕</button>
+    <h3>${billing==='card'?'信用卡定期定額授權中…':'產生超商繳費代碼中…'}</h3>
+    <p style="font-size:12.5px;color:var(--ink-soft);">模擬導向台灣金流商整合式付款頁，實際串接工具以商店審核結果為準（09.1）。</p>
+    <div class="stack" style="align-items:center;padding:20px 0;">
+      <div style="font-size:34px;">⏳</div>
+      <div style="font-size:12.5px;color:var(--ink-faint);">等待金流伺服器回呼…</div>
+    </div>
+  `);
+  setTimeout(()=>{
+    const {order, mem} = purchaseSelf({planId, billing, months});
+    closeModal();
+    openModal(`
+      <button class="modal-close" onclick="closeModal()">✕</button>
+      <h3>付款成功 🎉</h3>
+      <p style="font-size:12.5px;color:var(--ink-soft);">伺服器已驗證回呼並建立會員資格，Email 確認信已寄出（模擬）。</p>
+      <div class="kv" style="margin:10px 0;">
+        <dt>訂單編號</dt><dd class="tnum">${order.id}</dd>
+        <dt>會員資格</dt><dd>${fmtDate(mem.startAt)} – ${fmtDate(mem.endAt)}</dd>
+      </div>
+      ${btn('查看我的會員卡',"closeModal(); navigate('/card')",'btn-primary btn-block')}
+    `, ()=>{ render(); });
+  }, 1100);
+}
+
+function pageGift(){
+  const planId = 'basic';
+  return `<div class="page">
+    <div class="page-head"><div class="eyebrow">Gift</div><div class="page-title">贈送會員資格</div>
+      <div class="page-desc">贈送的是有期限的會員資格，不是點數卡或儲值金（10 章）。</div></div>
+
+    <div class="field"><label>選擇方案</label>
+      <select id="gift-plan">${state.plans.map(p=>`<option value="${p.id}">${p.name}（${money(p.price)}／月）</option>`).join('')}</select>
+    </div>
+    <div class="field"><label>贈送期間</label>
+      <select id="gift-months">${state.planSettings.conbiniPeriods.map(mo=>`<option value="${mo}" ${mo===3?'selected':''}>${mo} 個月</option>`).join('')}</select>
+    </div>
+    <div class="field"><label>受贈者 Email（選填，也可只產生分享連結）</label>
+      <input type="email" id="gift-email" placeholder="friend@example.com" />
+      <div class="hint">單次領取 token，已領取後不可轉贈，未領取期限由後台設定。</div>
+    </div>
+    ${btn('付款並產生贈送連結','submitGift()','btn-primary btn-block')}
+  </div>`;
+}
+function submitGift(){
+  if(!requireLogin('/gift')) return;
+  if(!state.session.phone){ openPhoneModal(()=>submitGift()); return; }
+  const planId = $('#gift-plan').value, months = Number($('#gift-months').value), email = $('#gift-email').value.trim();
+  const gift = createGift({planId, months, recipientEmail:email});
+  render();
+  const claimUrl = location.origin+location.pathname+'#/gift/claim/'+gift.token;
+  openModal(`
+    <button class="modal-close" onclick="closeModal()">✕</button>
+    <h3>贈送已建立 🎁</h3>
+    <p style="font-size:12.5px;color:var(--ink-soft);">分享下方連結給朋友，對方登入並補手機後即可領取。</p>
+    <div class="card" style="word-break:break-all;font-family:var(--font-mono);font-size:11.5px;margin:10px 0;">${esc(claimUrl)}</div>
+    ${btn('前往體驗領取流程 →', `closeModal(); navigate('/gift/claim/${gift.token}')`, 'btn-primary btn-block')}
+    ${btn('查看我的贈送紀錄', "closeModal(); navigate('/account/gifts')", 'btn-outline btn-block')}
+  `);
+}
+
+function pageGiftClaim(token){
+  const gift = state.gifts.find(g=>g.token===token);
+  if(!gift) return `<div class="page"><div class="empty">找不到這個贈送連結，可能已失效。</div></div>`;
+  const plan = state.plans.find(p=>p.id===gift.planId);
+  return `<div class="page">
+    <div class="hero" style="background:linear-gradient(150deg,var(--accent-2) 0%, #1a2e22 130%);">
+      <div class="kicker">You've got a gift</div>
+      <h1>朋友送你 ${esc(plan.name)} × ${gift.months} 個月</h1>
+      <p>登入並確認手機後即可領取，成為 CoPass 會員。</p>
+    </div>
+    <div class="card kv">
+      <dt>方案</dt><dd>${esc(plan.name)}</dd>
+      <dt>期間</dt><dd>${gift.months} 個月</dd>
+      <dt>狀態</dt><dd>${pill(gift.status)}</dd>
+      <dt>領取期限</dt><dd>${fmtDate(gift.expiresAt)}</dd>
+    </div>
+    ${gift.status==='available'? btn('登入並領取','claimGiftFlow(\''+token+'\')','btn-primary btn-block') :
+      `<div class="notice ${gift.status==='claimed'?'info':'warn'}"><span class="ic">${gift.status==='claimed'?'✅':'⚠️'}</span><div>${gift.status==='claimed'?'此連結已領取（單次領取，不可轉贈）。':'此連結已失效。'}</div></div>`}
+  </div>`;
+}
+function claimGiftFlow(token){
+  if(!requireLogin('/gift/claim/'+token)) return;
+  if(!state.session.phone){ openPhoneModal(()=>claimGiftFlow(token)); return; }
+  const gift = state.gifts.find(g=>g.token===token);
+  if(!gift || gift.status!=='available'){ toast('這個連結已無法領取'); render(); return; }
+  const mem = claimGift(gift);
+  render();
+  openModal(`
+    <button class="modal-close" onclick="closeModal()">✕</button>
+    <h3>領取成功 🎉</h3>
+    <div class="kv" style="margin:10px 0;"><dt>會員資格</dt><dd>${fmtDate(mem.startAt)} – ${fmtDate(mem.endAt)}</dd></div>
+    ${btn('查看我的會員卡',"closeModal(); navigate('/card')",'btn-primary btn-block')}
+  `, ()=>render());
+}
+
+function pageCard(params){
+  const merchantId = params.get('merchant');
+  let entryMerchant = null;
+  if(merchantId){
+    entryMerchant = state.merchants.find(m=>m.id===merchantId);
+    if(entryMerchant && !window.__loggedQrEntry){
+      window.__loggedQrEntry = true;
+      track('merchant_qr_entry_opened', {merchantId});
+      audit('系統','記錄商家 QR 入口開啟（非兌換）', merchantId, '');
+    }
+  }
+  if(!requireLogin('/card'+(merchantId?'?merchant='+merchantId:''))) return '';
+  track('member_card_opened', {via: merchantId? 'merchant_qr': 'direct'});
+  const mem = myMembership();
+  const eff = membershipEffectiveStatus(mem);
+  const valid = eff==='active' || eff==='expiring';
+  return `<div class="page">
+    <div class="page-head"><div class="eyebrow">Member Card</div><div class="page-title">我的會員卡</div>
+      <div class="page-desc">每次載入由伺服器判定最新狀態，過期／退款／停權後立即顯示無效（08.3）。</div></div>
+
+    ${entryMerchant? `<div class="notice info"><span class="ic">🏷️</span><div>來源入口：<b>${esc(entryMerchant.name)}</b> QR Code。僅記錄入口，不建立兌換／消費／到店紀錄。</div></div>`:''}
+
+    ${renderMemberCard(mem, eff)}
+
+    ${!mem? `<div class="notice warn"><span class="ic">⚠️</span><div>目前沒有會員資格。${`<button class="link-btn" onclick="navigate('/plans')">前往購買 →</button>`}</div></div>`:''}
+    ${mem && !valid? `<div class="notice danger"><span class="ic">⛔</span><div>會員卡目前無效（狀態：${STATUS_LABEL[eff]}）。伺服器已停用優惠出示資格。</div></div>`:''}
+
+    ${cardBenefitsSection(mem)}
+
+    <div class="card stack">
+      <div class="section-title" style="font-size:12.5px;">商家辨識方式（不掃碼、不核銷、不扣次）</div>
+      <div style="font-size:12.5px;color:var(--ink-soft);line-height:1.7;">商家僅需確認：① 卡片目前是否「有效」 ② 方案別 ③ 即時日期時間，即可依公告條件提供優惠。</div>
+    </div>
+  </div>`;
+}
+function cardBenefitsSection(mem){
+  const plan = mem ? state.plans.find(p=>p.id===mem.planId) : null;
+  return `<div class="section">
+    <div class="section-title">會員權益說明${plan? '（'+esc(plan.name)+'）':'（追加需求）'}</div>
+    <div class="card stack">
+      ${plan
+        ? `<ul style="margin:0;padding-left:18px;font-size:12.5px;color:var(--ink-soft);display:flex;flex-direction:column;gap:5px;">
+             ${plan.features.map(f=>`<li>${esc(f)}</li>`).join('')}
+           </ul>`
+        : `<div style="font-size:12.5px;color:var(--ink-soft);line-height:1.7;">尚未持有方案時，此區塊會列出「若購買後可享有的權益」；持有方案後會改為顯示目前方案實際包含的權益內容，讓使用者不用另外查方案頁。</div>`}
+      <div style="font-size:11px;color:var(--ink-faint);">實際權益以商家頁公告之兩項長期優惠與有效檔期為準；此區塊僅作方案權益總覽，不代表已兌換。</div>
+    </div>
+  </div>`;
+}
+function renderMemberCard(mem, eff){
+  const valid = eff==='active' || eff==='expiring';
+  const now = new Date();
+  return `<div class="mcard ${valid?'':'invalid'}">
+    <div class="mcard-top">
+      <div><div class="mcard-brand">CoPass</div><div class="mcard-plan">${mem? esc(mem.planName):'尚無方案'}</div></div>
+      <div class="mcard-status">${mem? pill(eff): `<span class="pill tone-neutral">尚未持有</span>`}</div>
+    </div>
+    <div class="mcard-mid">
+      <div class="mcard-name">${esc(state.session.name||'—')}</div>
+      <div class="mcard-id">ID ${mem? mem.id.toUpperCase() : '—'}</div>
+    </div>
+    <div class="mcard-bottom">
+      <div>${mem? `效期 <span class="tnum">${fmtDate(mem.startAt)} – ${fmtDate(mem.endAt)}</span>` : '尚未啟用資格'}</div>
+      <div class="mcard-clock">${now.toLocaleString('zh-Hant-TW',{hour12:false})}</div>
+    </div>
+  </div>`;
+}
+
+function openPhoneModal(onDone){
+  openModal(`
+    <button class="modal-close" onclick="closeModal()">✕</button>
+    <h3>補填手機號碼</h3>
+    <p style="font-size:12.5px;color:var(--ink-soft);">手機號碼必填，原則上一個有效帳戶不得重複；此步驟可設定在購買、領取贈送或首次顯示會員卡前執行（03.1）。</p>
+    <div class="field"><label>手機號碼</label><input type="tel" id="phone-input" placeholder="09xx-xxx-xxx" /></div>
+    <div class="field"><label><input type="checkbox" id="terms-check" checked style="width:auto;margin-right:6px;" />我同意服務條款與隱私權政策</label></div>
+    ${btn('送出並取得簡訊驗證碼（模擬）','confirmPhone()','btn-primary btn-block')}
+  `, null);
+  window.__phoneDone = onDone;
+}
+function confirmPhone(){
+  const v = $('#phone-input').value.trim();
+  if(!v){ toast('請輸入手機號碼'); return; }
+  if(!$('#terms-check').checked){ toast('請同意服務條款'); return; }
+  state.session.phone = v;
+  save();
+  closeModal();
+  toast('手機驗證完成（模擬 OTP）');
+  const cb = window.__phoneDone; window.__phoneDone=null;
+  if(cb) cb();
+}
+
+function pageLogin(params){
+  const ref = params && params.get('ref');
+  if(ref) state.pendingReferral = ref;
+  return `<div class="page">
+    <div class="page-head"><div class="eyebrow">Login</div><div class="page-title">登入 CoPass</div>
+      <div class="page-desc">支援 LINE、Google 帳號登入（Apple 為既有選項），手機號碼必填（02、03.1）。</div></div>
+    ${state.pendingReferral? `<div class="notice info"><span class="ic">🎉</span><div>你是透過邀請連結進入的（邀請碼 <b>${esc(state.pendingReferral)}</b>），登入完成後將建立邀請關係。</div></div>`:''}
+    <div class="stack">
+      ${btn('使用 LINE 帳號登入','socialLogin(\'line\')','btn-block','style="background:#06C755;color:#fff;"')}
+      ${btn('使用 Google 帳號登入','socialLogin(\'google\')','btn-outline btn-block')}
+      ${btn('使用 Apple 繼續','socialLogin(\'apple\')','btn-outline btn-block','style="background:#000;color:#fff;"')}
+    </div>
+    <div class="notice info"><span class="ic">🔒</span><div>不因 Email 相同自動合併帳戶；已登入者可綁定其他登入方式；解除登入方式後帳戶至少保留一種（03.1）。</div></div>
+  </div>`;
+}
+function socialLogin(provider){
+  doMockLogin(provider);
+  if(state.pendingReferral){
+    redeemReferral(state.pendingReferral, state.session.name);
+    toast('已建立邀請關係 🎉');
+    state.pendingReferral = null;
+  }
+  save();
+  if(!state.session.phone){
+    openPhoneModal(()=>{ save(); toast('登入完成'); navigate(state.session.pendingReturnTo||'/'); render(); });
+  } else {
+    toast('登入完成');
+    navigate(state.session.pendingReturnTo||'/');
+  }
+}
+
+function pageStatic(kind){
+  const map = {
+    faq:{title:'常見問題', body:'Q. 會員卡需要出示嗎？<br/>A. 是，向商家出示有效會員卡並依公告條件享優惠，商家僅確認卡片有效性與時效。<br/><br/>Q. 優惠檔期需要領取嗎？<br/>A. 不需要，出示有效會員卡即可依公告條件享有，不是可領取的優惠券。'},
+    terms:{title:'服務條款', body:'本頁為版本化公開內容，由管理員於後台維護（05.1、07）。此為 prototype 示意文字。'},
+    privacy:{title:'隱私權政策', body:'證件與個資之蒐集目的、保存期間與刪除方式須於上線前確認合法依據（12.1）。此為 prototype 示意文字。'},
+  };
+  const c = map[kind];
+  return `<div class="page"><div class="page-head"><div class="page-title">${c.title}</div></div><div class="card" style="font-size:13px;line-height:1.8;">${c.body}</div></div>`;
+}
+
+/* ---------------- merchant application (public /merchant/apply) ---------------- */
+function getDraftApplication(){
+  if(!state.draftApplication) state.draftApplication = blankApplication();
+  return state.draftApplication;
+}
+function draftSet(field, value){ getDraftApplication()[field]=value; save(); }
+function draftSetBranch(i, field, value){ getDraftApplication().branches[i][field]=value; save(); }
+function draftSetOffer(i, field, value){ getDraftApplication().offers[i][field]=value; save(); }
+function draftAddBranch(){ getDraftApplication().branches.push({id:uid('br'),name:'',city:'台北市',district:'大安區',address:'',phone:'',hours:'',hasOffer:true}); save(); render(); }
+function draftRemoveBranch(i){ getDraftApplication().branches.splice(i,1); save(); render(); }
+function draftSetCategory(c){ draftSet('category', c); render(); }
+
+const APP_STEPS = [
+  ['draft','填寫申請'],['submitted','送審中'],['approved','核准並轉自助設定'],
+];
+function applicationStepperHtml(app){
+  const idx = app.status==='draft'?0 : (app.status==='approved'?2:1);
+  return `<div class="stepper">
+    ${APP_STEPS.map(([key,label],i)=>`
+      <div class="step ${i<idx?'done':i===idx?'now':''}">
+        <div class="sdot">${i<idx?'✓':i+1}</div>
+        <div class="slabel">${label}</div>
+      </div>`).join('')}
+  </div>`;
+}
+
+function pageMerchantApply(){
+  // already an approved merchant → send to workspace
+  if(state.session.merchantId) return `<div class="page"><div class="notice info"><span class="ic">✅</span><div>此帳戶已是核准商家管理者。${`<button class="link-btn" onclick="navigate('/merchant')">前往商家工作區 →</button>`}</div></div></div>`;
+
+  const mine = myApplication();
+  if(mine && mine.status!=='draft'){
+    return `<div class="page">
+      <div class="page-head"><div class="eyebrow">Merchant Application</div><div class="page-title">申請狀態</div></div>
+      ${applicationStepperHtml(mine)}
+      <div class="card stack">
+        <div class="row between"><b>${esc(mine.brand)}</b>${pill(mine.status)}</div>
+        <div style="font-size:12px;color:var(--ink-faint);">送審時間：${fmtDateTime(mine.submittedAt)}</div>
+      </div>
+      ${mine.status==='changes_requested'? `
+        <div class="notice warn"><span class="ic">✍️</span><div>需補件：${esc(mine.history[mine.history.length-1].reason||'')}</div></div>
+        ${btn('編輯並重新送審', `editApplication('${mine.id}')`, 'btn-primary btn-block')}
+      `:''}
+      ${mine.status==='rejected'? `<div class="notice danger"><span class="ic">⛔</span><div>很抱歉，此次申請未通過：${esc(mine.history[mine.history.length-1].reason||'')}</div></div>`:''}
+      <div class="section">
+        <div class="section-title">送審歷程</div>
+        <div class="stack">
+          ${mine.history.slice().reverse().map(h=>`<div class="list-row"><div class="lr-main"><div class="lr-title">${STATUS_LABEL[h.status]||h.status}</div><div class="lr-sub">${esc(h.by)} · ${fmtDateTime(h.at)}${h.reason?' · '+esc(h.reason):''}</div></div></div>`).join('')}
+        </div>
+      </div>
+    </div>`;
+  }
+
+  const app = mine || getDraftApplication();
+  return `<div class="page">
+    <div class="page-head"><div class="eyebrow">Merchant Application</div><div class="page-title">申請成為特約商家</div>
+      <div class="page-desc">官網與官方 LINE 開啟同一份申請表。Phase 1 核准後由管理員／客服協助維護商家資料；統編、營業登記、負責人證件審查與商家自助後台留待 Phase 2–4（見 <code>docs/開發排程與MVP規劃.md</code>）。</div></div>
+    ${applicationStepperHtml(app)}
+
+    <div class="section">
+      <div class="section-title">申請人／主體</div>
+      <div class="card stack">
+        <div class="field"><label>品牌名稱 *</label><input type="text" value="${esc(app.brand)}" onchange="draftSet('brand',this.value)" placeholder="例：山那邊咖啡" /></div>
+        <div class="grid2">
+          <div class="field"><label>申請人姓名 *</label><input type="text" value="${esc(app.applicantName)}" onchange="draftSet('applicantName',this.value)" /></div>
+          <div class="field"><label>聯絡手機 *</label><input type="tel" value="${esc(app.phone)}" onchange="draftSet('phone',this.value)" /></div>
+        </div>
+        <div class="field"><label>聯絡 Email *</label><input type="email" value="${esc(app.email)}" onchange="draftSet('email',this.value)" /></div>
+        <div class="field"><label>公司／商業名稱</label><input type="text" value="${esc(app.companyName)}" onchange="draftSet('companyName',this.value)" /></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">公開商家資料</div>
+      <div class="card stack">
+        <div class="field"><label>產業類別</label>
+          <div class="chips">${CATS.map(c=>`<button class="chip ${app.category===c?'active':''}" onclick="draftSetCategory('${c}')">${c}</button>`).join('')}</div>
+        </div>
+        <div class="field"><label>商家介紹 *</label><textarea onchange="draftSet('intro',this.value)">${esc(app.intro)}</textarea></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">分店（至少 1 間）<button class="more" onclick="draftAddBranch()">+ 新增分店</button></div>
+      <div class="stack">
+        ${app.branches.map((b,i)=>`
+          <div class="card stack">
+            <div class="row between"><b style="font-size:12.5px;">分店 ${i+1}</b>${app.branches.length>1? `<button class="link-btn" onclick="draftRemoveBranch(${i})">移除</button>`:''}</div>
+            <div class="field"><label>分店名稱 *</label><input type="text" value="${esc(b.name)}" onchange="draftSetBranch(${i},'name',this.value)" /></div>
+            <div class="grid2">
+              <div class="field"><label>縣市</label>
+                <select onchange="draftSetBranch(${i},'city',this.value)">${Object.keys(CITIES).map(c=>`<option ${b.city===c?'selected':''}>${c}</option>`).join('')}</select>
+              </div>
+              <div class="field"><label>行政區</label><input type="text" value="${esc(b.district)}" onchange="draftSetBranch(${i},'district',this.value)" /></div>
+            </div>
+            <div class="field"><label>地址 *</label><input type="text" value="${esc(b.address)}" onchange="draftSetBranch(${i},'address',this.value)" /></div>
+            <div class="grid2">
+              <div class="field"><label>電話</label><input type="tel" value="${esc(b.phone)}" onchange="draftSetBranch(${i},'phone',this.value)" /></div>
+              <div class="field"><label>營業時間</label><input type="text" value="${esc(b.hours)}" onchange="draftSetBranch(${i},'hours',this.value)" /></div>
+            </div>
+          </div>`).join('')}
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">兩項長期優惠 *</div>
+      <div class="stack">
+        ${app.offers.map((o,i)=>`
+          <div class="card stack">
+            <b style="font-size:12.5px;">優惠 ${i+1}</b>
+            <div class="field"><label>優惠名稱</label><input type="text" value="${esc(o.name)}" onchange="draftSetOffer(${i},'name',this.value)" /></div>
+            <div class="field"><label>優惠內容</label><textarea onchange="draftSetOffer(${i},'content',this.value)">${esc(o.content)}</textarea></div>
+            <div class="field"><label>限制條件</label><input type="text" value="${esc(o.restriction)}" onchange="draftSetOffer(${i},'restriction',this.value)" /></div>
+          </div>`).join('')}
+      </div>
+      <div class="hint">首期原則至少維持四個月；終止合作須依合作條款處理既有公告權益（06.2）。</div>
+    </div>
+
+    <div class="card">
+      <label style="display:flex;gap:8px;font-size:12.5px;align-items:flex-start;">
+        <input type="checkbox" ${app.agreedTerms?'checked':''} onchange="draftSet('agreedTerms',this.checked); render()" style="margin-top:2px;" />
+        <span>我同意合作條款、優惠履約聲明與個資／素材使用聲明，並確認以上資訊正確（06.2 同意紀錄）。</span>
+      </label>
+    </div>
+
+    ${btn('送出申請', 'trySubmitApplication()', 'btn-primary btn-block')}
+    <div class="footer-note">草稿會自動保留在此裝置，可隨時返回繼續填寫。</div>
+  </div>`;
+}
+function editApplication(id){
+  const app = state.applications.find(a=>a.id===id);
+  state.draftApplication = app;
+  navigate('/merchant/apply');
+}
+function trySubmitApplication(){
+  const app = getDraftApplication();
+  if(!app.brand || !app.applicantName || !app.phone || !app.email || !app.intro){ toast('請完整填寫申請人與商家基本資料'); return; }
+  if(!app.branches.every(b=>b.name && b.address)){ toast('請完整填寫每間分店的名稱與地址'); return; }
+  if(!app.offers.every(o=>o.name && o.content)){ toast('請完整填寫兩項優惠的名稱與內容'); return; }
+  if(!app.agreedTerms){ toast('請勾選同意合作條款'); return; }
+  app.__isMine = true;
+  if(app.status==='changes_requested'){ resubmitApplication(app); }
+  else { submitApplication(app); }
+  state.draftApplication = null;
+  save(); render(); navigate('/merchant/apply');
+}
+
+/* ================= ACCOUNT (member center) ================= */
+function accountSubnav(active){
+  const items = [['/account','總覽'],['/account/card','會員卡'],['/account/membership','資格與續訂'],['/account/orders','訂單'],['/account/gifts','贈送'],['/account/invite','邀請好友'],['/account/settings','設定']];
+  return `<div class="tabs-strip">${items.map(([p,l])=>`<button class="${active===p?'active':''}" onclick="navigate('${p}')">${l}</button>`).join('')}</div>`;
+}
+function pageAccountHome(){
+  if(!requireLogin('/account')) return '';
+  const mem = myMembership(); const eff = membershipEffectiveStatus(mem);
+  return `<div class="page">
+    <div class="page-head"><div class="eyebrow">Account</div><div class="page-title">會員中心</div>
+      <div class="page-desc">Phase 1 僅提供最小可用的會員中心；訂單查詢、續訂管理、登入方式綁定等留待 Phase 2。</div></div>
+    <div class="card row between">
+      <div><div style="font-weight:800;">${esc(state.session.name)}</div><div style="font-size:11.5px;color:var(--ink-faint);">${esc(state.session.phone||'尚未補手機')}</div></div>
+      ${mem? pill(eff) : `<span class="pill tone-neutral">尚無資格</span>`}
+    </div>
+    ${mem? `<div class="card kv"><dt>方案</dt><dd>${esc(mem.planName)}</dd><dt>效期</dt><dd>${fmtDate(mem.startAt)} – ${fmtDate(mem.endAt)}</dd></div>`:''}
+    <div class="stack">
+      ${btn('查看會員卡',"navigate('/card')",'btn-outline btn-block')}
+      ${!mem? btn('前往購買方案',"navigate('/plans')",'btn-primary btn-block') : ''}
+    </div>
+    ${state.session.merchantId? `<div class="notice info"><span class="ic">🏪</span><div>此帳戶同時是商家管理者。${`<button class="link-btn" onclick="navigate('/merchant')">前往商家狀態頁 →</button>`}</div></div>`:''}
+    ${btn('登出','doLogout()','btn-danger btn-block')}
+  </div>`;
+}
+function pageAccountMembership(){
+  if(!requireLogin('/account/membership')) return '';
+  const list = state.memberships.filter(m=>m.owner==='me').sort((a,b)=>b.startAt-a.startAt);
+  const mem = list[0];
+  const sub = state.subscriptions.find(s=>s.owner==='me' && s.status==='active');
+  return `<div class="page">
+    <div class="page-head"><div class="page-title">資格與續訂</div></div>
+    ${accountSubnav('/account/membership')}
+    ${mem? `
+      <div class="card stack">
+        <div class="row between"><b>${esc(mem.planName)}</b>${pill(membershipEffectiveStatus(mem))}</div>
+        <div class="kv"><dt>來源</dt><dd>${mem.source==='purchase'?'購買':'贈送領取'}</dd><dt>起訖</dt><dd>${fmtDate(mem.startAt)} – ${fmtDate(mem.endAt)}</dd><dt>自動續訂</dt><dd>${mem.autoRenew?'是':'否'}</dd></div>
+      </div>
+      ${sub? `
+        <div class="card row between">
+          <div><div style="font-weight:700;font-size:12.5px;">信用卡定期定額</div><div style="font-size:11px;color:var(--ink-faint);">下次扣款：${fmtDate(sub.nextChargeAt)}</div></div>
+          ${btn('取消自動續訂',`if(confirm('取消後當期到期日前仍可使用，確定取消？')){ cancelSubscription(state.subscriptions.find(function(s){return s.id==='${sub.id}';})); render(); }`,'btn-danger btn-sm')}
+        </div>`:''}
+      ${btn('前往購買／延長',"navigate('/plans')",'btn-primary btn-block')}
+    ` : `<div class="empty">目前沒有會員資格 ${btn('前往購買',"navigate('/plans')",'btn-primary btn-sm')}</div>`}
+    <div class="section">
+      <div class="section-title">歷史資格</div>
+      <div class="stack">${list.map(m=>`<div class="list-row"><div class="lr-main"><div class="lr-title">${esc(m.planName)}</div><div class="lr-sub">${fmtDate(m.startAt)} – ${fmtDate(m.endAt)} · ${m.source==='purchase'?'購買':'贈送'}</div></div>${pill(membershipEffectiveStatus(m))}</div>`).join('') || '<div class="empty">尚無紀錄</div>'}</div>
+    </div>
+  </div>`;
+}
+function pageAccountOrders(){
+  if(!requireLogin('/account/orders')) return '';
+  const list = myOrders();
+  return `<div class="page">
+    <div class="page-head"><div class="page-title">訂單</div></div>
+    ${accountSubnav('/account/orders')}
+    <div class="stack">
+      ${list.map(o=>`
+        <div class="card stack">
+          <div class="row between"><b style="font-size:12.5px;">${esc(o.planName)} · ${o.type==='gift'?'贈送':'自用'}</b>${pill(o.status)}</div>
+          <div class="kv"><dt>訂單編號</dt><dd class="tnum">${o.id}</dd><dt>付款方式</dt><dd>${o.billing==='card'?'信用卡月繳':'超商預付 '+o.months+' 個月'}</dd><dt>金額</dt><dd class="tnum">${money(o.amounts.gross_amount)}</dd><dt>時間</dt><dd>${fmtDateTime(o.createdAt)}</dd></div>
+        </div>`).join('') || '<div class="empty">尚無訂單</div>'}
+    </div>
+  </div>`;
+}
+function pageAccountGifts(){
+  if(!requireLogin('/account/gifts')) return '';
+  const list = myGifts();
+  return `<div class="page">
+    <div class="page-head"><div class="page-title">贈送紀錄</div></div>
+    ${accountSubnav('/account/gifts')}
+    <div class="stack">
+      ${list.map(g=>`
+        <div class="card stack">
+          <div class="row between"><b style="font-size:12.5px;">${esc(g.planName)} × ${g.months} 個月</b>${pill(g.status)}</div>
+          <div style="font-size:11px;color:var(--ink-faint);">建立於 ${fmtDateTime(g.createdAt)}${g.recipientEmail? ' · 寄送至 '+esc(g.recipientEmail):''}</div>
+          ${g.status==='available'? `<button class="link-btn" onclick="navigate('/gift/claim/${g.token}')">查看領取連結 →</button>`:''}
+        </div>`).join('') || '<div class="empty">尚無贈送紀錄</div>'}
+      ${btn('贈送新的會員資格',"navigate('/gift')",'btn-primary btn-block')}
+    </div>
+  </div>`;
+}
+function pageAccountSettings(){
+  if(!requireLogin('/account/settings')) return '';
+  const s = state.session;
+  const ALL_PROVIDERS = ['line','google','apple'];
+  return `<div class="page">
+    <div class="page-head"><div class="page-title">資料與登入綁定</div></div>
+    ${accountSubnav('/account/settings')}
+    <div class="card stack">
+      <div class="field"><label>顯示名稱</label><input type="text" value="${esc(s.name)}" onchange="state.session.name=this.value; save();" /></div>
+      <div class="field"><label>手機號碼</label><input type="tel" value="${esc(s.phone)}" onchange="state.session.phone=this.value; save();" /></div>
+    </div>
+    <div class="section">
+      <div class="section-title">登入方式（至少保留一種）</div>
+      <div class="stack">
+        ${ALL_PROVIDERS.map(p=>{
+          const bound = s.identities.includes(p);
+          return `<div class="list-row"><div class="lr-main"><div class="lr-title">${PROVIDER_LABEL[p]}</div><div class="lr-sub">${bound?'已綁定':'未綁定'}</div></div>
+            ${bound? btn('解除', `unbindIdentity('${p}')`,'btn-outline btn-sm') : btn('綁定', `bindIdentity('${p}')`,'btn-soft btn-sm')}
+          </div>`;
+        }).join('')}
+      </div>
+    </div>
+  </div>`;
+}
+function bindIdentity(p){ state.session.identities.push(p); save(); render(); toast('已綁定 '+PROVIDER_LABEL[p]); }
+function unbindIdentity(p){
+  if(state.session.identities.length<=1){ toast('至少須保留一種登入方式'); return; }
+  state.session.identities = state.session.identities.filter(x=>x!==p);
+  save(); render(); toast('已解除 '+PROVIDER_LABEL[p]);
+}
+
+function pageAccountInvite(){
+  if(!requireLogin('/account/invite')) return '';
+  const code = getMyInviteCode();
+  const link = location.origin + location.pathname + '#/login?ref=' + code;
+  const mine = state.invitedFriends;
+  return `<div class="page">
+    <div class="page-head"><div class="eyebrow">Invite</div><div class="page-title">邀請好友</div>
+      <div class="page-desc">追加需求：產生個人邀請碼分享給朋友，朋友透過連結登入後即建立邀請關係（不含金流或會員資格異動，與「贈送會員」是不同機制）。</div></div>
+    ${accountSubnav('/account/invite')}
+    <div class="card stack" style="align-items:center;text-align:center;">
+      <div class="eyebrow">我的邀請碼</div>
+      <div style="font-family:var(--font-mono);font-size:26px;font-weight:800;letter-spacing:.08em;">${esc(code)}</div>
+      <div style="font-size:11.5px;color:var(--ink-faint);word-break:break-all;">${esc(link)}</div>
+      <div class="row" style="gap:8px;">
+        ${btn('複製邀請連結','copyInviteLink()','btn-primary btn-sm')}
+        ${btn('體驗朋友收到連結後的畫面',`navigate('/login?ref=${code}')`,'btn-outline btn-sm')}
+      </div>
+    </div>
+    <div class="section">
+      <div class="section-title">已邀請的朋友（${mine.length}）</div>
+      <div class="stack">
+        ${mine.length? mine.map(f=>`<div class="list-row"><div class="lr-main"><div class="lr-title">${esc(f.name)}</div><div class="lr-sub">${fmtDateTime(f.at)} 加入</div></div><span class="pill tone-success">已建立關係</span></div>`).join('')
+          : `<div class="empty">還沒有人使用你的邀請碼。分享上面的連結給朋友試試看。</div>`}
+      </div>
+    </div>
+  </div>`;
+}
+function copyInviteLink(){
+  const code = getMyInviteCode();
+  const link = location.origin + location.pathname + '#/login?ref=' + code;
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(link).then(()=>toast('已複製邀請連結')).catch(()=>toast('複製失敗，請手動複製：'+link));
+  } else {
+    toast('請手動複製：'+link);
+  }
+}
+
+/* ================= MERCHANT WORKSPACE ================= */
+function pageMerchantWorkspace(params){
+  if(!requireLogin('/merchant')) return '';
+  if(!state.session.merchantId){
+    const app = myApplication();
+    return `<div class="page">
+      <div class="page-head"><div class="eyebrow">Merchant</div><div class="page-title">商家狀態</div></div>
+      <div class="empty">
+        <div style="font-size:26px;">🏪</div>
+        <div>${app? '申請審核中，核准後會在這裡看到商家狀態。':'此帳戶尚未申請成為特約商家。'}</div>
+        ${btn(app?'查看申請狀態':'立即申請',"navigate('/merchant/apply')",'btn-primary')}
+      </div>
+    </div>`;
+  }
+  const m = myMerchant();
+  return `<div class="page">
+    <div class="page-head"><div class="eyebrow">Merchant</div><div class="page-title">${esc(m.name)}</div>
+      <div class="row" style="gap:6px;">${pill(m.status)}</div>
+      <div class="page-desc">Phase 1 是唯讀狀態頁：如需更新商家資料、分店或優惠，請聯繫客服代為處理。商家自助維護（分店／優惠／檔期／素材／多帳號）留待 Phase 2–4。</div></div>
+    <div class="card stack">
+      <div class="section-title" style="font-size:12.5px;">合作狀態</div>
+      <div class="kv"><dt>核准時間</dt><dd>${fmtDate(m.createdAt)}</dd><dt>分店數</dt><dd>${m.branches.length}</dd></div>
+    </div>
+    <div class="section">
+      <div class="section-title">兩項長期優惠</div>
+      <div class="stack">${m.offers.map(o=>`<div class="card"><b style="font-size:13px;">${esc(o.name)}</b><div style="font-size:12px;color:var(--ink-soft);margin-top:3px;">${esc(o.content)}</div></div>`).join('')}</div>
+    </div>
+    ${btn('查看公開頁面', `navigate('/merchants/${m.slug}')`,'btn-outline btn-block')}
+  </div>`;
+}
+function merchantTabProfile_unused(m){
+  const pending = m.pendingChange||{};
+  return `<div class="stack">
+    <div class="card stack">
+      <div class="field"><label>${reviewBadge(true)} 商家名稱</label>
+        <input type="text" value="${esc(pending.name??m.name)}" onchange="updateMerchantField(myMerchant(),'name',this.value,true); render();" />
+      </div>
+      <div class="field"><label>${reviewBadge(false)} 商家介紹</label>
+        <textarea onchange="updateMerchantField(myMerchant(),'intro',this.value,false); render();">${esc(m.intro)}</textarea>
+      </div>
+      <div class="field"><label>${reviewBadge(false)} 聯絡電話</label>
+        <input type="text" value="${esc(m.phone)}" onchange="updateMerchantField(myMerchant(),'phone',this.value,false); render();" />
+      </div>
+      <div class="field"><label>${reviewBadge(false)} 官網</label>
+        <input type="text" value="${esc(m.website||'')}" onchange="updateMerchantField(myMerchant(),'website',this.value,false); render();" />
+      </div>
+    </div>
+    ${m.pendingChange? `<div class="notice warn"><span class="ic">⏳</span><div>有欄位修改待管理員審核：${Object.keys(m.pendingChange).join('、')}</div></div>`:''}
+
+    <div class="section-title" style="font-size:12.5px;">主體資料（統編／證件）</div>
+    <div class="card stack">
+      <div class="field"><label>${reviewBadge(true)} 統一編號</label>
+        <input type="text" value="${esc(pending.taxId??(m.taxId||''))}" onchange="updateMerchantField(myMerchant(),'taxId',this.value,true); render();" />
+      </div>
+      <div class="row between">
+        <span style="font-size:12px;color:var(--ink-soft);">營業登記證明</span>
+        ${m.businessRegUploaded? `<span class="pill tone-success">✓ 已上傳</span>` : `<span class="pill tone-warning">尚未上傳</span>`}
+      </div>
+      <div class="row between">
+        <span style="font-size:12px;color:var(--ink-soft);">負責人身分證件</span>
+        ${m.ownerIdUploaded? `<span class="pill tone-success">✓ 已上傳（僅遮罩顯示）</span>` : `<span class="pill tone-warning">尚未上傳</span>`}
+      </div>
+      <div class="hint">統編與證件屬敏感資料，異動須重新審核；證件僅平台管理員可於授權後查看（12.1）。</div>
+    </div>
+  </div>`;
+}
+function merchantTabBranches(m){
+  return `<div class="stack">
+    ${m.branches.map(b=>`
+      <div class="card stack">
+        <div class="row between"><b style="font-size:13px;">${esc(b.name)}</b><span class="badge-req req-review">新增／刪除須重審</span></div>
+        <div class="field"><label>${reviewBadge(false)} 營業時間</label><input type="text" value="${esc(b.hours)}" onchange="updateBranchField('${b.id}','hours',this.value)" /></div>
+        <div class="field"><label>${reviewBadge(false)} 電話</label><input type="text" value="${esc(b.phone)}" onchange="updateBranchField('${b.id}','phone',this.value)" /></div>
+        <div style="font-size:11.5px;color:var(--ink-faint);">${esc(b.address)}</div>
+      </div>`).join('')}
+    <div class="notice info"><span class="ic">➕</span><div>新增分店需送審後由管理員核准（本 prototype 省略新增分店表單，實際規格見 06.3）。</div></div>
+  </div>`;
+}
+function updateBranchField(branchId, field, value){
+  const m = myMerchant();
+  const b = m.branches.find(x=>x.id===branchId);
+  if(!b) return;
+  b[field]=value;
+  audit(state.session.name,'更新分店資料（即時生效）', branchId, `${field} → ${value}`);
+  save();
+}
+
+/* ================= ADMIN CONSOLE ================= */
+function adminIsGuest(){ return !state.session.isPlatformAdmin; }
+function adminTabbar(active){
+  const items = [['applications','商家審核'],['audit','稽核紀錄']];
+  return `<div class="tabs-strip">${items.map(([k,l])=>`<button class="${active===k?'active':''}" onclick="setQueryParam('/admin','tab','${k}')">${l}</button>`).join('')}</div>`;
+}
+function pageAdmin(params){
+  if(adminIsGuest()){
+    return `<div class="page"><div class="page-head"><div class="eyebrow">Admin Console</div><div class="page-title">平台管理後台</div></div>
+      <div class="empty"><div style="font-size:26px;">🔒</div><div>需要平台管理員身分才能進入管理後台。</div>${btn('以管理員身分檢視',"quickSetRole('admin')",'btn-primary')}</div></div>`;
+  }
+  const tab = params.get('tab')||'applications';
+  const map = { applications: adminTabApplications, audit: adminTabAudit };
+  return `<div class="page">
+    <div class="page-head"><div class="eyebrow">Admin Console</div><div class="page-title">平台管理後台</div>
+      <div class="page-desc">Phase 1 管理後台只做商家審核與稽核紀錄；會員/訂單管理、內容設定、資料匯出留待 Phase 2。</div></div>
+    ${adminTabbar(tab)}
+    ${(map[tab]||adminTabApplications)()}
+  </div>`;
+}
+
+function adminTabDashboard(){
+  const pendingApps = state.applications.filter(a=>a.status==='submitted'||a.status==='changes_requested').length;
+  const activeMembers = state.memberships.filter(m=>['active','expiring'].includes(membershipEffectiveStatus(m))).length;
+  const monthOrders = state.orders.filter(o=>o.createdAt> NOW()-30*DAY).length;
+  const pendingGifts = state.gifts.filter(g=>g.status==='available').length;
+  return `
+  <div class="stat-grid">
+    <div class="stat-tile"><div class="stat-num tnum">${pendingApps}</div><div class="stat-label">待審核商家申請</div></div>
+    <div class="stat-tile"><div class="stat-num tnum">${activeMembers}</div><div class="stat-label">有效／即將到期會員</div></div>
+    <div class="stat-tile"><div class="stat-num tnum">${monthOrders}</div><div class="stat-label">近 30 天訂單數</div></div>
+    <div class="stat-tile"><div class="stat-num tnum">${pendingGifts}</div><div class="stat-label">未領取贈送</div></div>
+  </div>
+  <div class="section">
+    <div class="section-title">分析事件串流（15.1，僅代表頁面開啟／動作觸發）</div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>事件</th><th>時間</th><th>細節</th></tr></thead>
+      <tbody>
+        ${state.analyticsEvents.slice(0,14).map(e=>`<tr><td><code>${esc(e.name)}</code></td><td class="tnum">${fmtDateTime(e.at)}</td><td>${esc(JSON.stringify(e.detail))}</td></tr>`).join('') || `<tr><td colspan="3">尚無事件</td></tr>`}
+      </tbody>
+    </table></div>
+  </div>`;
+}
+
+function adminTabApplications(){
+  const list = state.applications.slice().sort((a,b)=>(b.submittedAt||0)-(a.submittedAt||0));
+  return `<div class="stack">
+    ${list.map(a=>`
+      <div class="card stack">
+        <div class="row between"><b style="font-size:13.5px;">${esc(a.brand)}</b>${pill(a.status)}</div>
+        <div style="font-size:11.5px;color:var(--ink-faint);">${esc(a.applicantName)} · ${esc(a.phone)} · ${esc(a.category)}</div>
+        <div style="font-size:12px;color:var(--ink-soft);">${esc(a.intro).slice(0,60)}${a.intro.length>60?'…':''}</div>
+        <div class="row" style="gap:6px;flex-wrap:wrap;">
+          ${btn('查看詳情', `openApplicationDetail('${a.id}')`, 'btn-outline btn-sm')}
+          ${a.status==='submitted'? `
+            ${btn('核准', `adminDecideApplication(state.applications.find(x=>x.id==='${a.id}'),'approved',''); save(); render();`, 'btn-primary btn-sm')}
+            ${btn('要求補件', `promptReason('要求補件','將通知申請人補充資料',(r)=>{adminDecideApplication(state.applications.find(x=>x.id==='${a.id}'),'changes_requested',r); save(); render();})`, 'btn-soft btn-sm')}
+            ${btn('拒絕', `promptReason('拒絕申請','請說明拒絕原因',(r)=>{adminDecideApplication(state.applications.find(x=>x.id==='${a.id}'),'rejected',r); save(); render();})`, 'btn-danger btn-sm')}
+          `:''}
+        </div>
+      </div>`).join('') || '<div class="empty">目前沒有申請案件</div>'}
+  </div>`;
+}
+function openApplicationDetail(id){
+  const a = state.applications.find(x=>x.id===id);
+  openModal(`
+    <button class="modal-close" onclick="closeModal()">✕</button>
+    <h3>${esc(a.brand)}</h3>
+    <div class="kv" style="margin:8px 0;">
+      <dt>申請人</dt><dd>${esc(a.applicantName)}（${esc(a.phone)} / ${esc(a.email)}）</dd>
+      <dt>公司</dt><dd>${esc(a.companyName)||'—'} ${a.taxId?('統編 '+esc(a.taxId)):''}</dd>
+      <dt>類別</dt><dd>${esc(a.category)}</dd>
+    </div>
+    <div style="font-size:12.5px;color:var(--ink-soft);margin-bottom:10px;">${esc(a.intro)}</div>
+    <div style="font-weight:700;font-size:12.5px;margin-bottom:4px;">分店</div>
+    ${a.branches.map(b=>`<div style="font-size:12px;color:var(--ink-soft);margin-bottom:6px;">${esc(b.name)} · ${esc(b.city)}${esc(b.district)} · ${esc(b.address)}</div>`).join('')}
+    <div style="font-weight:700;font-size:12.5px;margin:8px 0 4px;">兩項優惠</div>
+    ${a.offers.map(o=>`<div style="font-size:12px;color:var(--ink-soft);margin-bottom:6px;">🎫 ${esc(o.name)||'（未填寫）'} — ${esc(o.content)||'（未填寫）'}</div>`).join('')}
+    <div style="font-weight:700;font-size:12.5px;margin:8px 0 4px;">送審歷程</div>
+    ${a.history.slice().reverse().map(h=>`<div style="font-size:11.5px;color:var(--ink-faint);">${STATUS_LABEL[h.status]} · ${esc(h.by)} · ${fmtDateTime(h.at)}${h.reason?' · '+esc(h.reason):''}</div>`).join('')}
+  `);
+}
+
+function adminTabMerchants(){
+  const list = state.merchants.slice().sort((a,b)=>b.createdAt-a.createdAt);
+  return `<div class="table-wrap"><table>
+    <thead><tr><th>商家</th><th>類別／地區</th><th>狀態</th><th>操作</th></tr></thead>
+    <tbody>
+      ${list.map(m=>`
+        <tr>
+          <td><b>${esc(m.name)}</b>${m.pendingChange?'<br/><span class="badge-req req-review">資料待審</span>':''}</td>
+          <td>${esc(m.category)}<br/>${esc(m.city)}${esc(m.district)}</td>
+          <td>${pill(m.status)}</td>
+          <td>
+            <div class="row" style="gap:5px;flex-wrap:wrap;">
+              ${btn('查看','navigate("/merchants/'+m.slug+'")','btn-outline btn-sm')}
+              ${m.pendingChange? btn('核准修改',`adminApproveMerchantChange(state.merchants.find(x=>x.id==='${m.id}')); save(); render();`,'btn-soft btn-sm'):''}
+              ${m.status==='active'? btn('暫停',`promptReason('暫停商家合作','',(r)=>{adminSetMerchantStatus(state.merchants.find(x=>x.id==='${m.id}'),'paused',r); save(); render();})`,'btn-danger btn-sm')
+                : btn('恢復',`adminSetMerchantStatus(state.merchants.find(x=>x.id==='${m.id}'),'active',''); save(); render();`,'btn-soft btn-sm')}
+            </div>
+          </td>
+        </tr>`).join('')}
+    </tbody>
+  </table></div>`;
+}
+
+function adminTabContent(){
+  const pendingCampaigns = state.merchants.filter(m=>m.pendingCampaign);
+  return `<div class="stack">
+    <div class="section-title" style="font-size:12.5px;">待審核優惠檔期</div>
+    ${pendingCampaigns.map(m=>`
+      <div class="card stack">
+        <div class="row between"><b>${esc(m.name)}</b>${pill('in_review')}</div>
+        <div style="font-weight:700;font-size:13px;">${esc(m.pendingCampaign.title)}</div>
+        <div style="font-size:12px;color:var(--ink-soft);">${esc(m.pendingCampaign.content)}</div>
+        <div style="font-size:11px;color:var(--ink-faint);">${fmtDate(m.pendingCampaign.start)} – ${fmtDate(m.pendingCampaign.end)}</div>
+        ${btn('核准並發布', `adminPublishCampaign(state.merchants.find(x=>x.id==='${m.id}')); save(); render();`, 'btn-primary btn-sm')}
+      </div>`).join('') || '<div class="empty">目前沒有待審檔期</div>'}
+    <div class="section-title" style="font-size:12.5px;">已發布的長期優惠（唯讀彙總）</div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>商家</th><th>優惠</th><th>狀態</th></tr></thead>
+      <tbody>
+        ${state.merchants.flatMap(m=>m.offers.map(o=>`<tr><td>${esc(m.name)}</td><td>${esc(o.name)}</td><td>${pill('published')}</td></tr>`)).join('')}
+      </tbody>
+    </table></div>
+  </div>`;
+}
+
+function adminTabUsers(){
+  const list = state.memberships.slice().sort((a,b)=>b.startAt-a.startAt);
+  const orders = state.orders.slice().sort((a,b)=>b.createdAt-a.createdAt);
+  return `<div class="stack">
+    <div class="section-title" style="font-size:12.5px;">會員資格搜尋（示範：僅顯示此裝置上模擬的帳戶）</div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>帳戶</th><th>方案</th><th>狀態</th><th>起訖</th><th>操作</th></tr></thead>
+      <tbody>
+        ${list.map(m=>`
+          <tr>
+            <td>${esc(state.session.name||'示範帳戶')}</td>
+            <td>${esc(m.planName)}</td>
+            <td>${pill(membershipEffectiveStatus(m))}</td>
+            <td class="tnum">${fmtDate(m.startAt)}–${fmtDate(m.endAt)}</td>
+            <td>
+              <div class="row" style="gap:4px;flex-wrap:wrap;">
+                ${btn('延長30天',`promptReason('人工延長會員資格','',(r)=>{adminAdjustMembership(state.memberships.find(x=>x.id==='${m.id}'),'extend',r); save(); render();})`,'btn-outline btn-sm')}
+                ${btn('暫停',`promptReason('暫停會員資格','',(r)=>{adminAdjustMembership(state.memberships.find(x=>x.id==='${m.id}'),'suspend',r); save(); render();})`,'btn-outline btn-sm')}
+                ${btn('撤銷',`promptReason('撤銷會員資格','',(r)=>{adminAdjustMembership(state.memberships.find(x=>x.id==='${m.id}'),'revoke',r); save(); render();})`,'btn-danger btn-sm')}
+              </div>
+            </td>
+          </tr>`).join('') || `<tr><td colspan="5">尚無會員資格資料</td></tr>`}
+      </tbody>
+    </table></div>
+
+    <div class="section-title" style="font-size:12.5px;">訂單／付款／退款</div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>訂單</th><th>方案</th><th>金額</th><th>狀態</th><th>操作</th></tr></thead>
+      <tbody>
+        ${orders.map(o=>`
+          <tr>
+            <td class="tnum">${o.id}</td>
+            <td>${esc(o.planName)}</td>
+            <td class="tnum">${money(o.amounts.gross_amount)}</td>
+            <td>${pill(o.status)}</td>
+            <td>${o.status==='paid'? btn('退款',`promptReason('執行退款','',(r)=>{adminRefundOrder(state.orders.find(x=>x.id==='${o.id}'),r); save(); render();})`,'btn-danger btn-sm') : ''}</td>
+          </tr>`).join('') || `<tr><td colspan="5">尚無訂單資料</td></tr>`}
+      </tbody>
+    </table></div>
+  </div>`;
+}
+
+function adminTabGifts(){
+  const list = state.gifts.slice().sort((a,b)=>b.createdAt-a.createdAt);
+  return `<div class="table-wrap"><table>
+    <thead><tr><th>方案</th><th>期間</th><th>狀態</th><th>建立</th></tr></thead>
+    <tbody>
+      ${list.map(g=>`<tr><td>${esc(g.planName)}</td><td>${g.months} 個月</td><td>${pill(g.status)}</td><td class="tnum">${fmtDateTime(g.createdAt)}</td></tr>`).join('') || `<tr><td colspan="4">尚無贈送資料</td></tr>`}
+    </tbody>
+  </table></div>`;
+}
+
+function updatePlanField(planId, field, value){
+  const p = state.plans.find(x=>x.id===planId);
+  if(!p) return;
+  p[field]=value; save(); render();
+}
+function adminTabSettings(){
+  const ps = state.planSettings;
+  return `<div class="stack">
+    <div class="section-title" style="font-size:12.5px;">方案設定（資料化，非硬編碼）</div>
+    ${state.plans.map(p=>`
+      <div class="card stack">
+        <div class="row between"><b>${esc(p.name)}</b>
+          <label style="font-size:11.5px;display:flex;gap:6px;align-items:center;"><input type="checkbox" ${p.onSale?'checked':''} onchange="updatePlanField('${p.id}','onSale',this.checked)" style="width:auto;" />開放販售</label>
+        </div>
+        <div class="grid2">
+          <div class="field"><label>月價</label><input type="number" value="${p.price}" onchange="updatePlanField('${p.id}','price',Number(this.value))" /></div>
+        </div>
+      </div>`).join('')}
+    <div class="card stack">
+      <div style="font-weight:800;font-size:13px;">超商付款設定</div>
+      <div class="field"><label>開放預付期間（逗號分隔月數）</label>
+        <input type="text" value="${ps.conbiniPeriods.join(',')}" onchange="state.planSettings.conbiniPeriods=this.value.split(',').map(v=>Number(v.trim())).filter(Boolean); save(); render();" />
+      </div>
+      <div class="grid2">
+        <div class="field"><label>手續費（元）</label><input type="number" value="${ps.handlingFee}" onchange="state.planSettings.handlingFee=Number(this.value); save();" /></div>
+        <div class="field"><label>手續費負擔方</label>
+          <select onchange="state.planSettings.feeBearer=this.value; save();">
+            <option value="consumer" ${ps.feeBearer==='consumer'?'selected':''}>消費者負擔</option>
+            <option value="platform" ${ps.feeBearer==='platform'?'selected':''}>平台負擔</option>
+          </select>
+        </div>
+      </div>
+    </div>
+    <div class="notice warn"><span class="ic">⚠️</span><div>若進階方案上線時沒有實質差異，應暫停公開販售，避免相同權益出現不同價格（02.1 待營運決定）。</div></div>
+  </div>`;
+}
+
+function adminTabAudit(){
+  const list = state.auditLogs.slice(0,60);
+  return `<div class="table-wrap"><table>
+    <thead><tr><th>時間</th><th>操作者</th><th>動作</th><th>對象</th><th>備註</th></tr></thead>
+    <tbody>
+      ${list.map(l=>`<tr><td class="tnum">${fmtDateTime(l.at)}</td><td>${esc(l.actor)}</td><td>${esc(l.action)}</td><td class="tnum">${esc(l.target)}</td><td>${esc(l.detail)}</td></tr>`).join('') || `<tr><td colspan="5">尚無稽核紀錄</td></tr>`}
+    </tbody>
+  </table></div>`;
+}
+function merchantTabOffers(m){
+  return `<div class="stack">
+    ${m.offers.map(o=>`
+      <div class="card stack">
+        <div class="row between"><b style="font-size:13px;">${esc(o.name)}</b><span class="badge-req req-review">須重新審核</span></div>
+        <div style="font-size:12px;color:var(--ink-soft);">${esc(o.content)}</div>
+        ${o.restriction?`<div style="font-size:11px;color:var(--ink-faint);">限制：${esc(o.restriction)}</div>`:''}
+      </div>`).join('')}
+    <div class="notice info"><span class="ic">ℹ️</span><div>新增、更換、期間、限制或適用分店的變更皆須重新審核（06.3）；查看目前發布版無須送審。</div></div>
+  </div>`;
+}
+function merchantTabCampaigns(m){
+  const draft = m.pendingCampaign;
+  return `<div class="stack">
+    <div class="section-title" style="font-size:12.5px;">目前已發布</div>
+    ${m.campaign? `<div class="card"><div class="row between"><b>${esc(m.campaign.title)}</b>${pill('published')}</div><div style="font-size:12px;color:var(--ink-soft);margin-top:4px;">${esc(m.campaign.content)}</div><div style="font-size:11px;color:var(--ink-faint);margin-top:4px;">${fmtDate(m.campaign.start)} – ${fmtDate(m.campaign.end)}</div></div>`:'<div class="empty">目前沒有發布中的檔期</div>'}
+
+    <div class="section-title" style="font-size:12.5px;">${draft?'待審草稿':'建立新檔期草稿'}</div>
+    <div class="card stack">
+      <div class="field"><label>檔期標題</label><input type="text" id="cp-title" value="${esc(draft?.title||'')}" ${draft?'readonly':''} /></div>
+      <div class="field"><label>內容</label><textarea id="cp-content" ${draft?'readonly':''}>${esc(draft?.content||'')}</textarea></div>
+      <div class="grid2">
+        <div class="field"><label>開始日</label><input type="date" id="cp-start" ${draft?'readonly':''} /></div>
+        <div class="field"><label>結束日</label><input type="date" id="cp-end" ${draft?'readonly':''} /></div>
+      </div>
+      ${draft? pill('in_review','審核中') : btn('送出檔期審核','submitCampaign()','btn-primary btn-block')}
+    </div>
+  </div>`;
+}
+function submitCampaign(){
+  const m = myMerchant();
+  const title = $('#cp-title').value.trim(), content=$('#cp-content').value.trim();
+  const start = $('#cp-start').value, end=$('#cp-end').value;
+  if(!title || !content || !start || !end){ toast('請完整填寫檔期資訊'); return; }
+  submitCampaignDraft(m, {id:uid('cp'), title, content, start:new Date(start).getTime(), end:new Date(end).getTime()});
+  save(); render();
+}
+function merchantTabAssets(m){
+  return `<div class="stack">
+    <div class="card stack" style="align-items:center;text-align:center;">
+      <div style="width:120px;height:120px;border-radius:14px;background:repeating-linear-gradient(45deg, ${m.color} 0 8px, transparent 8px 16px), ${m.color}22;display:flex;align-items:center;justify-content:center;font-family:var(--font-mono);font-size:10px;color:${m.color};font-weight:800;">QR·${esc(m.slug.slice(0,6))}</div>
+      <div style="font-size:12px;color:var(--ink-soft);">導向 /card?merchant=${m.id}</div>
+      ${btn('下載商家專屬 QR（模擬 PNG）',`toast('已產生 QR PNG（prototype 模擬，無實際下載）')`,'btn-outline btn-sm')}
+    </div>
+    <div class="card stack">
+      <div style="font-weight:800;font-size:13px;">CoPass 特約商家標章</div>
+      <div style="width:100%;height:64px;border-radius:10px;background:linear-gradient(120deg,${m.color},#123);display:flex;align-items:center;justify-content:center;color:#fff;font-family:var(--font-latin);font-weight:800;letter-spacing:.06em;">COPASS PARTNER</div>
+      ${btn('下載標章 PNG',`toast('已產生標章 PNG（prototype 模擬）')`,'btn-outline btn-sm')}
+    </div>
+    <div class="card stack">
+      <div style="font-weight:800;font-size:13px;">員工辨識文字</div>
+      <div style="font-size:12.5px;color:var(--ink-soft);line-height:1.7;">請店員於出示會員卡時確認：① 卡片顯示「有效」② 方案別 ③ 與目前日期時間相符即可提供優惠。不掃碼、不扣點、不登記消費。</div>
+    </div>
+  </div>`;
+}
+
+const MEMBER_ROLE_LABEL = {owner:'負責人', manager:'管理者', staff:'一般員工'};
+function merchantTabMembers(m){
+  const members = m.members||[];
+  return `<div class="stack">
+    <div class="notice info"><span class="ic">👥</span><div>核准後可邀請店內其他帳號共同管理商家（追加需求）。負責人可管理權限；管理者可編輯商家資料與優惠；一般員工僅能查看。</div></div>
+    <div class="stack">
+      ${members.map(mem=>`
+        <div class="card row between">
+          <div class="lr-main">
+            <div class="lr-title">${esc(mem.name)}</div>
+            <div class="lr-sub">${esc(mem.email)}</div>
+          </div>
+          <div class="row" style="gap:6px;">
+            ${mem.role==='owner'
+              ? `<span class="pill tone-accent">${MEMBER_ROLE_LABEL[mem.role]}</span>`
+              : `<select onchange="changeMemberRole('${m.id}','${mem.id}',this.value)" style="width:auto;padding:6px 8px;font-size:12px;">
+                   <option value="manager" ${mem.role==='manager'?'selected':''}>管理者</option>
+                   <option value="staff" ${mem.role==='staff'?'selected':''}>一般員工</option>
+                 </select>
+                 ${btn('移除',`if(confirm('移除 ${esc(mem.name)} 的商家管理權限？')) removeMerchantMember('${m.id}','${mem.id}')`,'btn-danger btn-sm')}`}
+          </div>
+        </div>`).join('')}
+    </div>
+    ${btn('+ 邀請共同管理者','openInviteMemberModal()','btn-primary btn-block')}
+  </div>`;
+}
+function openInviteMemberModal(){
+  openModal(`
+    <button class="modal-close" onclick="closeModal()">✕</button>
+    <h3>邀請共同管理者</h3>
+    <p style="font-size:12.5px;color:var(--ink-soft);">被邀請的帳號將可依角色編輯商家資料、優惠與檔期。</p>
+    <div class="field"><label>姓名</label><input type="text" id="mem-name" placeholder="例：王小明" /></div>
+    <div class="field"><label>Email</label><input type="email" id="mem-email" placeholder="name@example.com" /></div>
+    <div class="field"><label>角色</label>
+      <select id="mem-role"><option value="manager">管理者</option><option value="staff">一般員工</option></select>
+    </div>
+    ${btn('送出邀請','confirmInviteMember()','btn-primary btn-block')}
+  `);
+}
+function confirmInviteMember(){
+  const name = $('#mem-name').value.trim(), email = $('#mem-email').value.trim(), role = $('#mem-role').value;
+  if(!name || !email){ toast('請填寫姓名與 Email'); return; }
+  const m = myMerchant();
+  m.members = m.members||[];
+  m.members.push({id:uid('mu'), name, email, role});
+  audit(state.session.name,'邀請商家共同管理者', m.id, `${name}（${MEMBER_ROLE_LABEL[role]}）`);
+  closeModal(); render(); toast('已送出邀請（模擬，未實際寄信）');
+}
+function changeMemberRole(merchantId, memberId, role){
+  const m = state.merchants.find(x=>x.id===merchantId);
+  const mem = m.members.find(x=>x.id===memberId);
+  mem.role = role;
+  audit(state.session.name,'調整商家成員權限', memberId, MEMBER_ROLE_LABEL[role]);
+  save(); render(); toast('已更新權限');
+}
+function removeMerchantMember(merchantId, memberId){
+  const m = state.merchants.find(x=>x.id===merchantId);
+  const mem = m.members.find(x=>x.id===memberId);
+  m.members = m.members.filter(x=>x.id!==memberId);
+  audit(state.session.name,'移除商家成員', memberId, mem? mem.name:'');
+  save(); render(); toast('已移除');
+}
+
+/* ---------------- render / bootstrap ---------------- */
+function render(){
+  save();
+  const scrollTop = $('#device-body') ? $('#device-body').scrollTop : 0;
+  renderShell();
+  if($('#device-body')) $('#device-body').scrollTop = scrollTop;
+}
+
+setInterval(()=>{
+  if(currentPath().split('?')[0]==='/card' || currentPath().split('?')[0]==='/account/card'){
+    const clockEls = document.querySelectorAll('.mcard-clock');
+    clockEls.forEach(el=> el.textContent = new Date().toLocaleString('zh-Hant-TW',{hour12:false}));
+  }
+}, 1000);
+
+window.addEventListener('DOMContentLoaded', ()=>{
+  if(!location.hash) history.replaceState(null,'', '#/');
+  render();
+});
+</script>
+</body>
+</html>
