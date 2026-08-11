@@ -543,6 +543,9 @@ function seedMerchants(){
       } : null,
       status:'active', applicationStatus:'approved', featured: i<4,
       createdAt: NOW() - (400-i*10)*DAY,
+      taxId: (10000000+i*137).toString(),
+      businessRegUploaded:true, ownerIdUploaded:true,
+      members:[{id:uid('mu'), name:'負責人・'+n[0], email:'owner'+i+'@example.tw', role:'owner'}],
     };
   });
 }
@@ -553,6 +556,7 @@ function seedApplications(){
       id: uid('app'), status:'submitted',
       brand:'河岸洗車生活館', applicantName:'林先生', phone:'0912-345-678', email:'demo-river@example.tw',
       companyName:'河岸生活有限公司', taxId:'12345678', category:'生活服務',
+      businessRegUploaded:true, ownerIdUploaded:true,
       intro:'提供手洗車與居家清潔到府服務，主打友善環境的清潔劑。',
       color: pick(MCOLORS,20),
       branches:[{id:uid('br'), name:'河岸洗車（三重店）', city:'新北市', district:'三重區', address:'重新路一段88號', phone:'02-28881234', hours:'09:00–19:00', hasOffer:true}],
@@ -567,7 +571,8 @@ function seedApplications(){
     {
       id: uid('app'), status:'changes_requested',
       brand:'鹿角甜點實驗室', applicantName:'陳小姐', phone:'0933-222-111', email:'demo-deer@example.tw',
-      companyName:'鹿角甜點工作室', taxId:'', category:'餐飲',
+      companyName:'鹿角甜點工作室', taxId:'87654321', category:'餐飲',
+      businessRegUploaded:true, ownerIdUploaded:false,
       intro:'手作法式甜點與訂製蛋糕。',
       color: pick(MCOLORS,21),
       branches:[{id:uid('br'), name:'鹿角甜點（公館店）', city:'台北市', district:'大安區', address:'羅斯福路四段1號', phone:'02-23621111', hours:'12:00–20:00', hasOffer:true}],
@@ -603,12 +608,14 @@ function freshState(){
     applications: seedApplications(),
     orders:[], subscriptions:[], gifts:[], memberships:[], auditLogs:[], analyticsEvents:[],
     notifications:[],
+    invitedFriends:[], pendingReferral:null,
     session:{
       loggedIn:false, name:'', phone:'', email:'', identities:[],
       merchantId:null,      // 若已核准，管理的商家 id
       applicationId:null,   // 進行中的申請 id
       isPlatformAdmin:false,
       pendingReturnTo:'#/',
+      inviteCode:null,
     },
   };
 }
@@ -686,6 +693,20 @@ function doLogout(){
   state.session.name=''; state.session.phone=''; state.session.identities=[];
   state.session.isPlatformAdmin=false;
   save(); navigate('/', {replace:false}); toast('已登出');
+}
+
+/* ---------------- invite code (追加需求) ---------------- */
+function generateInviteCode(name){
+  const base = (name||'COPASS').replace(/[^a-zA-Z0-9一-鿿]/g,'').slice(0,2).toUpperCase() || 'CP';
+  return base + Math.random().toString(36).slice(2,6).toUpperCase();
+}
+function getMyInviteCode(){
+  if(!state.session.inviteCode) state.session.inviteCode = generateInviteCode(state.session.name);
+  return state.session.inviteCode;
+}
+function redeemReferral(code, friendName){
+  state.invitedFriends.unshift({id:uid('inv'), code, name: friendName || ('朋友_'+Math.random().toString(36).slice(2,6)), at:NOW()});
+  audit(friendName||'新使用者','透過邀請連結加入','invite', code);
 }
 
 /* ---------------- fee calculation (9.5) ---------------- */
@@ -781,6 +802,7 @@ function blankApplication(){
     id: uid('app'), status:'draft',
     brand:'', applicantName: state.session.name||'', phone: state.session.phone||'', email:'',
     companyName:'', taxId:'', category: CATS[0],
+    businessRegUploaded:false, ownerIdUploaded:false,
     intro:'', color: pick(MCOLORS, state.applications.length+3),
     branches:[{id:uid('br'), name:'', city:'台北市', district:'大安區', address:'', phone:'', hours:'', hasOffer:true}],
     offers:[{id:uid('of'), name:'', content:'', restriction:''},{id:uid('of'), name:'', content:'', restriction:''}],
@@ -810,6 +832,8 @@ function adminDecideApplication(app, decision, reason){
       mapsQuery:`${app.brand} ${app.branches[0]?.city||''}`,
       branches: app.branches, offers: app.offers.map(o=>({...o,status:'published'})), campaign:null,
       status:'active', applicationStatus:'approved', featured:false, createdAt: NOW(), applicationId: app.id,
+      taxId: app.taxId, businessRegUploaded: app.businessRegUploaded, ownerIdUploaded: app.ownerIdUploaded,
+      members:[{id:uid('mu'), name: app.applicantName, email: app.email, role:'owner'}],
     };
     state.merchants.unshift(merchant);
     if(app.__isMine){ state.session.merchantId = merchant.id; state.session.applicationId=null; }
@@ -1144,7 +1168,7 @@ function renderPage(path){
     if(seg[0]==='gift' && seg[1]==='claim' && seg[2]) return pageGiftClaim(seg[2]);
     if(base==='/merchant/apply') return pageMerchantApply();
     if(base==='/card') return pageCard(params);
-    if(base==='/login') return pageLogin();
+    if(base==='/login') return pageLogin(params);
     if(base==='/faq') return pageStatic('faq');
     if(base==='/terms') return pageStatic('terms');
     if(base==='/privacy') return pageStatic('privacy');
@@ -1153,6 +1177,7 @@ function renderPage(path){
     if(base==='/account/membership') return pageAccountMembership();
     if(base==='/account/orders') return pageAccountOrders();
     if(base==='/account/gifts') return pageAccountGifts();
+    if(base==='/account/invite') return pageAccountInvite();
     if(base==='/account/settings') return pageAccountSettings();
     if(base==='/merchant') return pageMerchantWorkspace(params);
     if(base==='/admin') return pageAdmin(params);
@@ -1244,6 +1269,7 @@ function pageHome(){
     <div class="notice info"><span class="ic">💬</span><div>官方 LINE：加入好友後可直接開啟「申請特約商家」與「我的會員卡」（本 prototype 以按鈕模擬）。 ${btn('模擬開啟官方 LINE',"navigate('/merchant/apply')",'btn-outline btn-sm')}</div></div>
 
     <div class="footer-note">
+      <a href="javascript:void 0" onclick="navigate('/merchant/apply')">商家合作／上架申請</a> ·
       <a href="javascript:void 0" onclick="navigate('/faq')">FAQ</a> ·
       <a href="javascript:void 0" onclick="navigate('/terms')">服務條款</a> ·
       <a href="javascript:void 0" onclick="navigate('/privacy')">隱私權政策</a>
@@ -1288,6 +1314,7 @@ function pageMerchantList(params){
     <div class="stack">
       ${list.length? list.map(merchantCardHtml).join('') : `<div class="empty">沒有符合條件的商家</div>`}
     </div>
+    <div class="footer-note">還沒加入嗎？<a href="javascript:void 0" onclick="navigate('/merchant/apply')">申請成為特約商家 →</a></div>
   </div>`;
 }
 
@@ -1567,9 +1594,25 @@ function pageCard(params){
     ${!mem? `<div class="notice warn"><span class="ic">⚠️</span><div>目前沒有會員資格。${`<button class="link-btn" onclick="navigate('/plans')">前往購買 →</button>`}</div></div>`:''}
     ${mem && !valid? `<div class="notice danger"><span class="ic">⛔</span><div>會員卡目前無效（狀態：${STATUS_LABEL[eff]}）。伺服器已停用優惠出示資格。</div></div>`:''}
 
+    ${cardBenefitsSection(mem)}
+
     <div class="card stack">
       <div class="section-title" style="font-size:12.5px;">商家辨識方式（不掃碼、不核銷、不扣次）</div>
       <div style="font-size:12.5px;color:var(--ink-soft);line-height:1.7;">商家僅需確認：① 卡片目前是否「有效」 ② 方案別 ③ 即時日期時間，即可依公告條件提供優惠。</div>
+    </div>
+  </div>`;
+}
+function cardBenefitsSection(mem){
+  const plan = mem ? state.plans.find(p=>p.id===mem.planId) : null;
+  return `<div class="section">
+    <div class="section-title">會員權益說明${plan? '（'+esc(plan.name)+'）':'（追加需求）'}</div>
+    <div class="card stack">
+      ${plan
+        ? `<ul style="margin:0;padding-left:18px;font-size:12.5px;color:var(--ink-soft);display:flex;flex-direction:column;gap:5px;">
+             ${plan.features.map(f=>`<li>${esc(f)}</li>`).join('')}
+           </ul>`
+        : `<div style="font-size:12.5px;color:var(--ink-soft);line-height:1.7;">尚未持有方案時，此區塊會列出「若購買後可享有的權益」；持有方案後會改為顯示目前方案實際包含的權益內容，讓使用者不用另外查方案頁。</div>`}
+      <div style="font-size:11px;color:var(--ink-faint);">實際權益以商家頁公告之兩項長期優惠與有效檔期為準；此區塊僅作方案權益總覽，不代表已兌換。</div>
     </div>
   </div>`;
 }
@@ -1615,13 +1658,16 @@ function confirmPhone(){
   if(cb) cb();
 }
 
-function pageLogin(){
+function pageLogin(params){
+  const ref = params && params.get('ref');
+  if(ref) state.pendingReferral = ref;
   return `<div class="page">
     <div class="page-head"><div class="eyebrow">Login</div><div class="page-title">登入 CoPass</div>
-      <div class="page-desc">支援 LINE、Google、Apple 三方登入，手機號碼必填（02、03.1）。</div></div>
+      <div class="page-desc">支援 LINE、Google 帳號登入（Apple 為既有選項），手機號碼必填（02、03.1）。</div></div>
+    ${state.pendingReferral? `<div class="notice info"><span class="ic">🎉</span><div>你是透過邀請連結進入的（邀請碼 <b>${esc(state.pendingReferral)}</b>），登入完成後將建立邀請關係。</div></div>`:''}
     <div class="stack">
-      ${btn('使用 LINE 繼續','socialLogin(\'line\')','btn-block','style="background:#06C755;color:#fff;"')}
-      ${btn('使用 Google 繼續','socialLogin(\'google\')','btn-outline btn-block')}
+      ${btn('使用 LINE 帳號登入','socialLogin(\'line\')','btn-block','style="background:#06C755;color:#fff;"')}
+      ${btn('使用 Google 帳號登入','socialLogin(\'google\')','btn-outline btn-block')}
       ${btn('使用 Apple 繼續','socialLogin(\'apple\')','btn-outline btn-block','style="background:#000;color:#fff;"')}
     </div>
     <div class="notice info"><span class="ic">🔒</span><div>不因 Email 相同自動合併帳戶；已登入者可綁定其他登入方式；解除登入方式後帳戶至少保留一種（03.1）。</div></div>
@@ -1629,6 +1675,11 @@ function pageLogin(){
 }
 function socialLogin(provider){
   doMockLogin(provider);
+  if(state.pendingReferral){
+    redeemReferral(state.pendingReferral, state.session.name);
+    toast('已建立邀請關係 🎉');
+    state.pendingReferral = null;
+  }
   save();
   if(!state.session.phone){
     openPhoneModal(()=>{ save(); toast('登入完成'); navigate(state.session.pendingReturnTo||'/'); render(); });
@@ -1718,9 +1769,23 @@ function pageMerchantApply(){
         <div class="field"><label>聯絡 Email *</label><input type="email" value="${esc(app.email)}" onchange="draftSet('email',this.value)" /></div>
         <div class="grid2">
           <div class="field"><label>公司／商業名稱</label><input type="text" value="${esc(app.companyName)}" onchange="draftSet('companyName',this.value)" /></div>
-          <div class="field"><label>統一編號</label><input type="text" value="${esc(app.taxId)}" onchange="draftSet('taxId',this.value)" /></div>
+          <div class="field"><label>統一編號 *</label><input type="text" value="${esc(app.taxId)}" onchange="draftSet('taxId',this.value)" /></div>
         </div>
-        <div class="hint">身分證與證件影像上傳於正式產品另有欄位，並以加密與私有檔案空間保存（12.1）；prototype 略過檔案上傳。</div>
+        <div class="grid2">
+          <div class="field">
+            <label>營業登記證明 *</label>
+            ${app.businessRegUploaded
+              ? `<div class="row between"><span class="pill tone-success">✓ 已上傳 business-reg.pdf</span>${btn('重新上傳',"draftSet('businessRegUploaded',false); render();",'btn-outline btn-sm')}</div>`
+              : btn('模擬上傳檔案',"draftSet('businessRegUploaded',true); render(); toast('已上傳營業登記證明（模擬）')",'btn-outline btn-sm btn-block')}
+          </div>
+          <div class="field">
+            <label>負責人身分證正反面 *</label>
+            ${app.ownerIdUploaded
+              ? `<div class="row between"><span class="pill tone-success">✓ 已上傳 owner-id.jpg</span>${btn('重新上傳',"draftSet('ownerIdUploaded',false); render();",'btn-outline btn-sm')}</div>`
+              : btn('模擬上傳檔案',"draftSet('ownerIdUploaded',true); render(); toast('已上傳身分證件（模擬）')",'btn-outline btn-sm btn-block')}
+          </div>
+        </div>
+        <div class="hint">證件影像僅遮罩顯示，實際存放於私有檔案空間並加密，管理員查看須授權並留稽核紀錄（12.1）；prototype 以按鈕模擬上傳，不處理真實檔案。</div>
       </div>
     </div>
 
@@ -1789,6 +1854,8 @@ function editApplication(id){
 function trySubmitApplication(){
   const app = getDraftApplication();
   if(!app.brand || !app.applicantName || !app.phone || !app.email || !app.intro){ toast('請完整填寫申請人與商家基本資料'); return; }
+  if(!app.taxId){ toast('請填寫統一編號'); return; }
+  if(!app.businessRegUploaded || !app.ownerIdUploaded){ toast('請上傳營業登記證明與負責人身分證件'); return; }
   if(!app.branches.every(b=>b.name && b.address)){ toast('請完整填寫每間分店的名稱與地址'); return; }
   if(!app.offers.every(o=>o.name && o.content)){ toast('請完整填寫兩項優惠的名稱與內容'); return; }
   if(!app.agreedTerms){ toast('請勾選同意合作條款'); return; }
@@ -1801,7 +1868,7 @@ function trySubmitApplication(){
 
 /* ================= ACCOUNT (member center) ================= */
 function accountSubnav(active){
-  const items = [['/account','總覽'],['/account/card','會員卡'],['/account/membership','資格與續訂'],['/account/orders','訂單'],['/account/gifts','贈送'],['/account/settings','設定']];
+  const items = [['/account','總覽'],['/account/card','會員卡'],['/account/membership','資格與續訂'],['/account/orders','訂單'],['/account/gifts','贈送'],['/account/invite','邀請好友'],['/account/settings','設定']];
   return `<div class="tabs-strip">${items.map(([p,l])=>`<button class="${active===p?'active':''}" onclick="navigate('${p}')">${l}</button>`).join('')}</div>`;
 }
 function pageAccountHome(){
@@ -1914,9 +1981,46 @@ function unbindIdentity(p){
   save(); render(); toast('已解除 '+PROVIDER_LABEL[p]);
 }
 
+function pageAccountInvite(){
+  if(!requireLogin('/account/invite')) return '';
+  const code = getMyInviteCode();
+  const link = location.origin + location.pathname + '#/login?ref=' + code;
+  const mine = state.invitedFriends;
+  return `<div class="page">
+    <div class="page-head"><div class="eyebrow">Invite</div><div class="page-title">邀請好友</div>
+      <div class="page-desc">追加需求：產生個人邀請碼分享給朋友，朋友透過連結登入後即建立邀請關係（不含金流或會員資格異動，與「贈送會員」是不同機制）。</div></div>
+    ${accountSubnav('/account/invite')}
+    <div class="card stack" style="align-items:center;text-align:center;">
+      <div class="eyebrow">我的邀請碼</div>
+      <div style="font-family:var(--font-mono);font-size:26px;font-weight:800;letter-spacing:.08em;">${esc(code)}</div>
+      <div style="font-size:11.5px;color:var(--ink-faint);word-break:break-all;">${esc(link)}</div>
+      <div class="row" style="gap:8px;">
+        ${btn('複製邀請連結','copyInviteLink()','btn-primary btn-sm')}
+        ${btn('體驗朋友收到連結後的畫面',`navigate('/login?ref=${code}')`,'btn-outline btn-sm')}
+      </div>
+    </div>
+    <div class="section">
+      <div class="section-title">已邀請的朋友（${mine.length}）</div>
+      <div class="stack">
+        ${mine.length? mine.map(f=>`<div class="list-row"><div class="lr-main"><div class="lr-title">${esc(f.name)}</div><div class="lr-sub">${fmtDateTime(f.at)} 加入</div></div><span class="pill tone-success">已建立關係</span></div>`).join('')
+          : `<div class="empty">還沒有人使用你的邀請碼。分享上面的連結給朋友試試看。</div>`}
+      </div>
+    </div>
+  </div>`;
+}
+function copyInviteLink(){
+  const code = getMyInviteCode();
+  const link = location.origin + location.pathname + '#/login?ref=' + code;
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(link).then(()=>toast('已複製邀請連結')).catch(()=>toast('複製失敗，請手動複製：'+link));
+  } else {
+    toast('請手動複製：'+link);
+  }
+}
+
 /* ================= MERCHANT WORKSPACE ================= */
 function workspaceTabbar(active, base){
-  const items = [['status','狀態'],['profile','商家資料'],['branches','分店'],['offers','長期優惠'],['campaigns','優惠檔期'],['assets','標章與 QR']];
+  const items = [['status','狀態'],['profile','商家資料'],['branches','分店'],['offers','長期優惠'],['campaigns','優惠檔期'],['assets','標章與 QR'],['members','帳號權限']];
   return `<div class="tabs-strip">${items.map(([k,l])=>`<button class="${active===k?'active':''}" onclick="setQueryParam('${base}','tab','${k}')">${l}</button>`).join('')}</div>`;
 }
 
@@ -1938,7 +2042,7 @@ function pageMerchantWorkspace(params){
   const base='/merchant';
   const body = tab==='status'? merchantTabStatus(m) : tab==='profile'? merchantTabProfile(m) :
     tab==='branches'? merchantTabBranches(m) : tab==='offers'? merchantTabOffers(m) :
-    tab==='campaigns'? merchantTabCampaigns(m) : merchantTabAssets(m);
+    tab==='campaigns'? merchantTabCampaigns(m) : tab==='members'? merchantTabMembers(m) : merchantTabAssets(m);
   return `<div class="page">
     <div class="page-head"><div class="eyebrow">Merchant Workspace</div><div class="page-title">${esc(m.name)}</div>
       <div class="row" style="gap:6px;">${pill(m.status)}${m.pendingChange? `<span class="pill tone-warning">資料修改待審</span>`:''}${m.pendingCampaign? `<span class="pill tone-warning">檔期待審</span>`:''}</div>
@@ -1977,6 +2081,22 @@ function merchantTabProfile(m){
       </div>
     </div>
     ${m.pendingChange? `<div class="notice warn"><span class="ic">⏳</span><div>有欄位修改待管理員審核：${Object.keys(m.pendingChange).join('、')}</div></div>`:''}
+
+    <div class="section-title" style="font-size:12.5px;">主體資料（統編／證件）</div>
+    <div class="card stack">
+      <div class="field"><label>${reviewBadge(true)} 統一編號</label>
+        <input type="text" value="${esc(pending.taxId??(m.taxId||''))}" onchange="updateMerchantField(myMerchant(),'taxId',this.value,true); render();" />
+      </div>
+      <div class="row between">
+        <span style="font-size:12px;color:var(--ink-soft);">營業登記證明</span>
+        ${m.businessRegUploaded? `<span class="pill tone-success">✓ 已上傳</span>` : `<span class="pill tone-warning">尚未上傳</span>`}
+      </div>
+      <div class="row between">
+        <span style="font-size:12px;color:var(--ink-soft);">負責人身分證件</span>
+        ${m.ownerIdUploaded? `<span class="pill tone-success">✓ 已上傳（僅遮罩顯示）</span>` : `<span class="pill tone-warning">尚未上傳</span>`}
+      </div>
+      <div class="hint">統編與證件屬敏感資料，異動須重新審核；證件僅平台管理員可於授權後查看（12.1）。</div>
+    </div>
   </div>`;
 }
 function merchantTabBranches(m){
@@ -2282,6 +2402,69 @@ function merchantTabAssets(m){
       <div style="font-size:12.5px;color:var(--ink-soft);line-height:1.7;">請店員於出示會員卡時確認：① 卡片顯示「有效」② 方案別 ③ 與目前日期時間相符即可提供優惠。不掃碼、不扣點、不登記消費。</div>
     </div>
   </div>`;
+}
+
+const MEMBER_ROLE_LABEL = {owner:'負責人', manager:'管理者', staff:'一般員工'};
+function merchantTabMembers(m){
+  const members = m.members||[];
+  return `<div class="stack">
+    <div class="notice info"><span class="ic">👥</span><div>核准後可邀請店內其他帳號共同管理商家（追加需求）。負責人可管理權限；管理者可編輯商家資料與優惠；一般員工僅能查看。</div></div>
+    <div class="stack">
+      ${members.map(mem=>`
+        <div class="card row between">
+          <div class="lr-main">
+            <div class="lr-title">${esc(mem.name)}</div>
+            <div class="lr-sub">${esc(mem.email)}</div>
+          </div>
+          <div class="row" style="gap:6px;">
+            ${mem.role==='owner'
+              ? `<span class="pill tone-accent">${MEMBER_ROLE_LABEL[mem.role]}</span>`
+              : `<select onchange="changeMemberRole('${m.id}','${mem.id}',this.value)" style="width:auto;padding:6px 8px;font-size:12px;">
+                   <option value="manager" ${mem.role==='manager'?'selected':''}>管理者</option>
+                   <option value="staff" ${mem.role==='staff'?'selected':''}>一般員工</option>
+                 </select>
+                 ${btn('移除',`if(confirm('移除 ${esc(mem.name)} 的商家管理權限？')) removeMerchantMember('${m.id}','${mem.id}')`,'btn-danger btn-sm')}`}
+          </div>
+        </div>`).join('')}
+    </div>
+    ${btn('+ 邀請共同管理者','openInviteMemberModal()','btn-primary btn-block')}
+  </div>`;
+}
+function openInviteMemberModal(){
+  openModal(`
+    <button class="modal-close" onclick="closeModal()">✕</button>
+    <h3>邀請共同管理者</h3>
+    <p style="font-size:12.5px;color:var(--ink-soft);">被邀請的帳號將可依角色編輯商家資料、優惠與檔期。</p>
+    <div class="field"><label>姓名</label><input type="text" id="mem-name" placeholder="例：王小明" /></div>
+    <div class="field"><label>Email</label><input type="email" id="mem-email" placeholder="name@example.com" /></div>
+    <div class="field"><label>角色</label>
+      <select id="mem-role"><option value="manager">管理者</option><option value="staff">一般員工</option></select>
+    </div>
+    ${btn('送出邀請','confirmInviteMember()','btn-primary btn-block')}
+  `);
+}
+function confirmInviteMember(){
+  const name = $('#mem-name').value.trim(), email = $('#mem-email').value.trim(), role = $('#mem-role').value;
+  if(!name || !email){ toast('請填寫姓名與 Email'); return; }
+  const m = myMerchant();
+  m.members = m.members||[];
+  m.members.push({id:uid('mu'), name, email, role});
+  audit(state.session.name,'邀請商家共同管理者', m.id, `${name}（${MEMBER_ROLE_LABEL[role]}）`);
+  closeModal(); render(); toast('已送出邀請（模擬，未實際寄信）');
+}
+function changeMemberRole(merchantId, memberId, role){
+  const m = state.merchants.find(x=>x.id===merchantId);
+  const mem = m.members.find(x=>x.id===memberId);
+  mem.role = role;
+  audit(state.session.name,'調整商家成員權限', memberId, MEMBER_ROLE_LABEL[role]);
+  save(); render(); toast('已更新權限');
+}
+function removeMerchantMember(merchantId, memberId){
+  const m = state.merchants.find(x=>x.id===merchantId);
+  const mem = m.members.find(x=>x.id===memberId);
+  m.members = m.members.filter(x=>x.id!==memberId);
+  audit(state.session.name,'移除商家成員', memberId, mem? mem.name:'');
+  save(); render(); toast('已移除');
 }
 
 /* ---------------- render / bootstrap ---------------- */
