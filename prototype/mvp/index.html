@@ -1433,7 +1433,7 @@ function startCheckout(planId, billing, months){
   openModal(`
     <button class="modal-close" onclick="closeModal()">✕</button>
     <h3>${billing==='card'?'信用卡定期定額授權中…':'產生超商繳費代碼中…'}</h3>
-    <p style="font-size:12.5px;color:var(--ink-soft);">模擬導向台灣金流商整合式付款頁，實際串接工具以商店審核結果為準（09.1）。</p>
+    <p style="font-size:12.5px;color:var(--ink-soft);">模擬導向第三方金流（綠界 ECPay／藍新 NewebPay 擇一）的整合式付款頁；實際開通的付款工具以商店審核結果為準（09.1、<code>SYS-05</code>）。</p>
     <div class="stack" style="align-items:center;padding:20px 0;">
       <div style="font-size:34px;">⏳</div>
       <div style="font-size:12.5px;color:var(--ink-faint);">等待金流伺服器回呼…</div>

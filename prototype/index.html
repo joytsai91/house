@@ -1475,7 +1475,7 @@ function startCheckout(planId, billing, months){
   openModal(`
     <button class="modal-close" onclick="closeModal()">✕</button>
     <h3>${billing==='card'?'信用卡定期定額授權中…':'產生超商繳費代碼中…'}</h3>
-    <p style="font-size:12.5px;color:var(--ink-soft);">模擬導向台灣金流商整合式付款頁，實際串接工具以商店審核結果為準（09.1）。</p>
+    <p style="font-size:12.5px;color:var(--ink-soft);">模擬導向第三方金流（綠界 ECPay／藍新 NewebPay 擇一）的整合式付款頁；實際開通的付款工具以商店審核結果為準（09.1、<code>SYS-05</code>）。</p>
     <div class="stack" style="align-items:center;padding:20px 0;">
       <div style="font-size:34px;">⏳</div>
       <div style="font-size:12.5px;color:var(--ink-faint);">等待金流伺服器回呼…</div>
@@ -1497,11 +1497,26 @@ function startCheckout(planId, billing, months){
   }, 1100);
 }
 
+function isActiveMember(){
+  const eff = membershipEffectiveStatus(myMembership());
+  return eff==='active' || eff==='expiring';
+}
 function pageGift(){
-  const planId = 'basic';
+  // GIFT-01：贈送前提為「已是有效會員」（本輪追加需求）
+  if(state.session.loggedIn && !isActiveMember()){
+    return `<div class="page">
+      <div class="page-head"><div class="eyebrow">Gift</div><div class="page-title">贈送會員資格</div>
+        <div class="page-desc">贈送的是有期限的會員資格，不是點數卡或儲值金（10 章）。</div></div>
+      <div class="notice warn"><span class="ic">🔒</span><div><b>贈送是會員專屬功能</b>——你目前沒有有效的會員資格，成為會員後即可用「購買會員資格」的方式贈送給朋友。</div></div>
+      ${btn('先購買自己的會員資格',"navigate('/plans')",'btn-primary btn-block')}
+      <div class="footer-note">此限制為本輪追加需求（<code>GIFT-01</code>）；是否開放非會員贈送仍為待決策項目。</div>
+    </div>`;
+  }
   return `<div class="page">
     <div class="page-head"><div class="eyebrow">Gift</div><div class="page-title">贈送會員資格</div>
-      <div class="page-desc">贈送的是有期限的會員資格，不是點數卡或儲值金（10 章）。</div></div>
+      <div class="page-desc">贈送的是有期限的會員資格，不是點數卡或儲值金（10 章）。與自用購買共用同一套訂單、付款與資格邏輯。</div></div>
+
+    ${state.session.loggedIn? `<div class="notice info"><span class="ic">✅</span><div>你目前是有效會員，可以贈送。</div></div>`:''}
 
     <div class="field"><label>選擇方案</label>
       <select id="gift-plan">${state.plans.map(p=>`<option value="${p.id}">${p.name}（${money(p.price)}／月）</option>`).join('')}</select>
