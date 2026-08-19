@@ -458,7 +458,8 @@ td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top;}
 const $ = (sel,root=document)=>root.querySelector(sel);
 let uidSeq = 1000;
 const uid = (p='id')=>`${p}_${(uidSeq++).toString(36)}`;
-const NOW = ()=> Date.now();
+let mockNowOffset = 0; // dev-console「時間快轉」用，非持久化（重新整理會歸零）
+const NOW = ()=> Date.now() + mockNowOffset;
 const DAY = 86400000;
 const money = n => 'NT$' + Math.round(n).toLocaleString('zh-Hant-TW');
 const fmtDate = t => t? new Date(t).toLocaleDateString('zh-Hant-TW',{year:'numeric',month:'2-digit',day:'2-digit'}) : '—';
@@ -549,8 +550,8 @@ function seedMerchants(){
 function seedApplications(){
   return [
     {
-      id: uid('app'), status:'submitted',
-      brand:'河岸洗車生活館', applicantName:'林先生', phone:'0912-345-678', email:'demo-river@example.tw',
+      id: uid('app'), status:'submitted', reviewMode:'manual',
+      brand:'河岸洗車生活館', applicantName:'林先生', phone:'0912-345-678', email:'demo-river@example.tw', password:'',
       companyName:'河岸生活有限公司', taxId:'12345678', category:'生活服務',
       businessRegUploaded:true, ownerIdUploaded:true,
       intro:'提供手洗車與居家清潔到府服務，主打友善環境的清潔劑。',
@@ -561,12 +562,13 @@ function seedApplications(){
         {id:uid('of'), name:'居家清潔首購折抵', content:'首次居家清潔預約折抵 NT$200', restriction:'限新客戶'},
       ],
       agreedTerms:true,
+      botCheckFailedReasons:['商家後台密碼未設定'], // 示範：機器人判定缺漏 → 轉人工複核
       submittedAt: NOW()-2*DAY,
       history:[{status:'draft', at:NOW()-4*DAY, by:'河岸洗車生活館'},{status:'submitted', at:NOW()-2*DAY, by:'河岸洗車生活館'}],
     },
     {
-      id: uid('app'), status:'changes_requested',
-      brand:'鹿角甜點實驗室', applicantName:'陳小姐', phone:'0933-222-111', email:'demo-deer@example.tw',
+      id: uid('app'), status:'changes_requested', reviewMode:'manual',
+      brand:'鹿角甜點實驗室', applicantName:'陳小姐', phone:'0933-222-111', email:'demo-deer@example.tw', password:'demo1234',
       companyName:'鹿角甜點工作室', taxId:'87654321', category:'餐飲',
       businessRegUploaded:true, ownerIdUploaded:false,
       intro:'手作法式甜點與訂製蛋糕。',
@@ -577,6 +579,7 @@ function seedApplications(){
         {id:uid('of'), name:'', content:'', restriction:''},
       ],
       agreedTerms:true,
+      botCheckFailedReasons:[],
       submittedAt: NOW()-6*DAY,
       history:[{status:'draft', at:NOW()-9*DAY, by:'鹿角甜點實驗室'},{status:'submitted', at:NOW()-6*DAY, by:'鹿角甜點實驗室'},
         {status:'changes_requested', at:NOW()-5*DAY, by:'管理員 Ivy', reason:'第二項優惠內容未填寫完整，請補充內容與限制條件。'}],
@@ -596,9 +599,7 @@ function freshState(){
         features:['基礎方案所有權益','進階權益（尚未設定差異）']},
     ],
     planSettings:{
-      conbiniPeriods:[1,3,6,12],
-      handlingFee:15,
-      feeBearer:'consumer', // 'consumer' | 'platform'
+      singleChargePeriods:[1,3,6,12], // PAY-08 信用卡單筆扣款可選期間（月）
     },
     merchants: seedMerchants(),
     applications: seedApplications(),
@@ -607,11 +608,14 @@ function freshState(){
     invitedFriends:[], pendingReferral:null,
     session:{
       loggedIn:false, name:'', phone:'', email:'', identities:[],
-      merchantId:null,      // 若已核准，管理的商家 id
+      addedOfficialAccount:false, // ACC-07：是否已完成強制加入官方 LINE 好友
       applicationId:null,   // 進行中的申請 id
       isPlatformAdmin:false,
       pendingReturnTo:'#/',
       inviteCode:null,
+    },
+    merchantSession:{ // SYS-08：商家 Email／密碼登入，與消費者 LINE 登入完全分開的另一套帳號系統
+      loggedIn:false, email:'', merchantId:null,
     },
   };
 }
@@ -625,9 +629,26 @@ function load(){
   return freshState();
 }
 function save(){ try{ localStorage.setItem(LS_KEY, JSON.stringify(state)); }catch(e){} }
-function resetDemo(){ localStorage.removeItem(LS_KEY); state = freshState(); toast('示範資料已重置'); render(); }
+function resetDemo(){ localStorage.removeItem(LS_KEY); state = freshState(); mockNowOffset = 0; giftDraftRecipients = []; toast('示範資料已重置'); render(); }
 
-function myMerchant(){ return state.merchants.find(m=>m.id===state.session.merchantId) || null; }
+function myMerchant(){ return state.merchants.find(m=>m.id===state.merchantSession.merchantId) || null; }
+function checkGiftExpiry(){
+  // GIFT-09：由 SYS-09 背景排程定期掃描已超過 24 小時仍未領取的贈送，自動退款給原購買者
+  const now = NOW();
+  let changed = false;
+  state.gifts.forEach(g=>{
+    if(g.status==='available' && now > g.expiresAt){
+      g.status='refunded';
+      g.refundedAt = now;
+      const order = state.orders.find(o=>o.id===g.orderId);
+      if(order){ order.status='refunded'; order.amounts.refunded_amount = order.amounts.gross_amount; }
+      state.notifications.unshift({id:uid('no'), type:'贈送逾期自動退款', channel:'email', to: state.session.email||'demo@mail.tw', at:now, status:'sent'});
+      audit('系統排程（SYS-09）','贈送逾時未領取，自動退款給原購買者', g.id, `${g.planName} × ${g.months} 個月`);
+      changed = true;
+    }
+  });
+  if(changed) save();
+}
 function myApplication(){ return state.applications.find(a=>a.id===state.session.applicationId) || null; }
 function myMembership(){
   const active = state.memberships.filter(m=>m.owner==='me').sort((a,b)=>b.startAt-a.startAt);
@@ -670,25 +691,55 @@ function requireLogin(returnTo){
     navigate('/login');
     return false;
   }
+  if(!state.session.addedOfficialAccount){
+    // ACC-07：強制加入官方 LINE 好友（保底檢查；一般情況已在 socialLogin 首次登入時處理過）
+    state.session.pendingReturnTo = returnTo || currentPath();
+    openLineOaGate(()=>{ save(); navigate(state.session.pendingReturnTo||'/'); render(); });
+    return false;
+  }
   return true;
 }
-const PROVIDER_LABEL = {line:'LINE', google:'Google', apple:'Apple'};
-function doMockLogin(provider, phone){
+const PROVIDER_LABEL = {line:'LINE'}; // Phase 1 唯一登入入口，Google／Apple 移出 MVP（決定 A／Phase 4）
+function doMockLogin(provider){
   const isNew = !state.session.loggedIn;
   state.session.loggedIn = true;
   state.session.name = state.session.name || (PROVIDER_LABEL[provider] + ' 使用者');
-  state.session.phone = phone || state.session.phone;
   if(!state.session.identities.includes(provider)) state.session.identities.push(provider);
   if(isNew){ track('account_registered',{provider}); }
   track('social_login_succeeded',{provider});
-  audit(state.session.name, '登入成功', 'auth', `透過 ${PROVIDER_LABEL[provider]} 登入`);
+  audit(state.session.name, '登入成功', 'auth', `透過 ${PROVIDER_LABEL[provider]} 登入，免手機 OTP（決定 D）`);
 }
 function doLogout(){
   audit(state.session.name||'訪客','登出','auth','');
   state.session.loggedIn=false;
   state.session.name=''; state.session.phone=''; state.session.identities=[];
-  state.session.isPlatformAdmin=false;
+  state.session.isPlatformAdmin=false; state.session.addedOfficialAccount=false;
   save(); navigate('/', {replace:false}); toast('已登出');
+}
+
+/* ---------------- ACC-07：強制加入官方 LINE 好友（不可略過的封鎖式步驟） ---------------- */
+function openLineOaGate(onDone){
+  window.__oaGateDone = onDone;
+  $('#modal-root').innerHTML = `<div class="modal-backdrop">
+    <div class="modal" role="dialog" aria-modal="true">
+      <h3>加入 CoPass 官方 LINE 好友</h3>
+      <p style="font-size:12.5px;color:var(--ink-soft);line-height:1.65;">依規劃文件 <code>ACC-07</code>：完成 LINE 登入後，須先加入 CoPass 官方帳號為好友才能完成註冊（正式環境由 LIFF／官方帳號機制強制達成，此處以按鈕模擬這個不可關閉的步驟）。</p>
+      <div class="card stack" style="align-items:center;text-align:center;padding:20px 12px;">
+        <div style="font-size:36px;">🟢</div>
+        <div style="font-weight:800;">CoPass 官方帳號</div>
+        <div style="font-size:11.5px;color:var(--ink-faint);">用於未來的圖文選單入口（CARD-04）；Phase 1 不做 LINE 訊息推播（決定 E）。</div>
+      </div>
+      ${btn('加入好友並繼續','confirmAddOfficialAccount()','btn-block','style="background:#06C755;color:#fff;"')}
+    </div>
+  </div>`;
+}
+function confirmAddOfficialAccount(){
+  state.session.addedOfficialAccount = true;
+  track('line_oa_friend_added', {});
+  audit(state.session.name,'加入官方 LINE 好友（ACC-07 強制步驟）','auth','');
+  $('#modal-root').innerHTML='';
+  const cb = window.__oaGateDone; window.__oaGateDone=null;
+  if(cb) cb();
 }
 
 /* ---------------- invite code (追加需求) ---------------- */
@@ -706,15 +757,13 @@ function redeemReferral(code, friendName){
 }
 
 /* ---------------- fee calculation (9.5) ---------------- */
-function calcAmounts(planPrice, months, billing){
+function calcAmounts(planPrice, months){
+  // Phase 1：僅信用卡（PAY-08 單筆扣款／PAY-02 定期定額），統一走同一家第三方金流（綠界／藍新擇一，待決策 #2）。超商（PAY-01）已永久移除。
   const membership_amount = planPrice * months;
-  const ps = state.planSettings;
-  const handling_fee = billing==='conbini' && ps.feeBearer==='consumer' ? ps.handlingFee : 0;
-  const gross_amount = membership_amount + handling_fee;
-  const processor_fee = Math.round(billing==='card' ? gross_amount*0.028 : ps.handlingFee*0.4);
-  const platformBearsFee = billing==='conbini' && ps.feeBearer==='platform' ? ps.handlingFee : 0;
-  const settlement_amount = gross_amount - processor_fee - platformBearsFee;
-  return {membership_amount, handling_fee, gross_amount, processor_fee, settlement_amount, fee_bearer: ps.feeBearer};
+  const gross_amount = membership_amount;
+  const processor_fee = Math.round(gross_amount * 0.028); // 約 2.8% 金流刷卡手續費，僅供內部參考，非向使用者另外收取
+  const settlement_amount = gross_amount - processor_fee;
+  return {membership_amount, gross_amount, processor_fee, settlement_amount};
 }
 
 /* ---------------- purchase / gift / membership lifecycle ---------------- */
@@ -738,23 +787,25 @@ function createMembership({owner, planId, months, source, startAt}){
 }
 
 function purchaseSelf({planId, billing, months}){
+  // billing: 'card_single'（PAY-08 信用卡單筆扣款） | 'card_recurring'（PAY-02 信用卡定期定額自動續訂）
   const plan = state.plans.find(p=>p.id===planId);
+  const effMonths = billing==='card_recurring' ? 1 : months;
   track('checkout_started', {planId, billing});
-  const amounts = calcAmounts(plan.price, billing==='card'?1:months, billing);
+  const amounts = calcAmounts(plan.price, effMonths);
   const order = {
     id: uid('ord'), owner:'me', type:'self', planId, planName:plan.name, billing,
-    months: billing==='card'?1:months, amounts, status:'paid', createdAt: NOW(),
+    months: effMonths, amounts, status:'paid', createdAt: NOW(),
   };
   state.orders.unshift(order);
-  track('payment_succeeded', {orderId:order.id, amount:amounts.gross_amount});
-  audit(state.session.name,'付款成功（模擬伺服器回呼）', order.id, `${plan.name} · ${money(amounts.gross_amount)}`);
-  if(billing==='card'){
+  track('payment_succeeded', {orderId:order.id, amount:amounts.gross_amount, billing});
+  audit(state.session.name,'付款成功（模擬金流伺服器回呼，統一金流／綠界／藍新）', order.id, `${plan.name} · ${money(amounts.gross_amount)}`);
+  if(billing==='card_recurring'){
     const sub = {id:uid('sub'), owner:'me', planId, status:'active', nextChargeAt: NOW()+30*DAY, createdAt: NOW()};
     state.subscriptions.unshift(sub);
     order.subscriptionId = sub.id;
   }
-  const mem = createMembership({owner:'me', planId, months: billing==='card'?1:months, source:'purchase'});
-  mem.autoRenew = billing==='card'; // Phase 1 只有超商預付，不自動續訂
+  const mem = createMembership({owner:'me', planId, months: effMonths, source:'purchase'});
+  mem.autoRenew = billing==='card_recurring';
   state.notifications.unshift({id:uid('no'), type:'付款成功', channel:'email', to: state.session.email||'demo@mail.tw', at:NOW(), status:'sent'});
   return {order, mem};
 }
@@ -766,21 +817,35 @@ function cancelSubscription(sub){
   toast('已取消自動續訂，當期到期前仍可使用');
 }
 
-function createGift({planId, months, recipientEmail}){
+function createGiftBatch({planId, months, recipients}){
+  // GIFT-01：任何已登入帳戶皆可購買，不檢查是否持有會籍。GIFT-07：一次可指定多位好友（quantity = recipients.length）。
   const plan = state.plans.find(p=>p.id===planId);
-  const amounts = calcAmounts(plan.price, months, 'conbini');
-  const order = {id:uid('ord'), owner:'me', type:'gift', planId, planName:plan.name, billing:'conbini', months, amounts, status:'paid', createdAt: NOW()};
-  state.orders.unshift(order);
-  track('payment_succeeded', {orderId:order.id, amount:amounts.gross_amount});
-  const gift = {
-    id: uid('gift'), owner:'me', orderId:order.id, planId, planName:plan.name, months,
-    token: uid('tok')+Math.random().toString(36).slice(2,8),
-    status:'available', recipientEmail: recipientEmail||'', createdAt: NOW(), expiresAt: NOW()+90*DAY,
+  const qty = Math.max(1, recipients.length);
+  const unit = calcAmounts(plan.price, months);
+  const amounts = {
+    membership_amount: unit.membership_amount * qty,
+    gross_amount: unit.gross_amount * qty,
   };
-  state.gifts.unshift(gift);
-  track('gift_purchased', {giftId:gift.id});
-  audit(state.session.name,'購買贈送資格', gift.id, `${plan.name} × ${months} 個月`);
-  return gift;
+  amounts.processor_fee = Math.round(amounts.gross_amount * 0.028);
+  amounts.settlement_amount = amounts.gross_amount - amounts.processor_fee;
+  const order = {id:uid('ord'), owner:'me', type:'gift', planId, planName:plan.name, billing:'card_single', months, quantity:qty, amounts, status:'paid', createdAt: NOW()};
+  state.orders.unshift(order);
+  track('payment_succeeded', {orderId:order.id, amount:amounts.gross_amount, giftQty:qty});
+  audit(state.session.name,`付款成功（贈送 × ${qty}，模擬金流伺服器回呼）`, order.id, `${plan.name} × ${months} 個月 × ${qty} 份`);
+  const gifts = recipients.map(label=>{
+    const gift = {
+      id: uid('gift'), owner:'me', orderId:order.id, planId, planName:plan.name, months,
+      token: uid('tok')+Math.random().toString(36).slice(2,8),
+      status:'available', recipientLabel: label||'', sharedViaLine:false,
+      createdAt: NOW(), expiresAt: NOW()+24*3600000, // GIFT-05：固定 24 小時領取期限
+    };
+    state.gifts.unshift(gift);
+    track('gift_purchased', {giftId:gift.id});
+    return gift;
+  });
+  audit(state.session.name,'購買贈送資格', order.id, `共 ${qty} 份，各自 24 小時內未領取將自動退款（GIFT-09）`);
+  state.notifications.unshift({id:uid('no'), type:'贈送已建立', channel:'email', to: state.session.email||'demo@mail.tw', at:NOW(), status:'sent'});
+  return gifts;
 }
 
 function claimGift(gift){
@@ -790,6 +855,8 @@ function claimGift(gift){
   const mem = createMembership({owner:'me', planId:gift.planId, months:gift.months, source:'gift'});
   track('gift_claimed', {giftId:gift.id});
   audit(state.session.name,'領取贈送會員資格', gift.id, `${gift.planName} × ${gift.months} 個月`);
+  state.notifications.unshift({id:uid('no'), type:'贈送已被領取', channel:'email', to: state.session.email||'demo@mail.tw', at:NOW(), status:'sent'});
+  state.notifications.unshift({id:uid('no'), type:'領取成功', channel:'email', to: state.session.email||'demo@mail.tw', at:NOW(), status:'sent'});
   return mem;
 }
 
@@ -797,15 +864,30 @@ function claimGift(gift){
 function blankApplication(){
   return {
     id: uid('app'), status:'draft',
-    brand:'', applicantName: state.session.name||'', phone: state.session.phone||'', email:'',
+    brand:'', applicantName: state.session.name||'', phone: state.session.phone||'', email:'', password:'',
     companyName:'', taxId:'', category: CATS[0],
     businessRegUploaded:false, ownerIdUploaded:false,
     intro:'', color: pick(MCOLORS, state.applications.length+3),
     branches:[{id:uid('br'), name:'', city:'台北市', district:'大安區', address:'', phone:'', hours:'', hasOffer:true}],
     offers:[{id:uid('of'), name:'', content:'', restriction:''},{id:uid('of'), name:'', content:'', restriction:''}],
     agreedTerms:false,
+    reviewMode:null, botCheckFailedReasons:[],
     history:[{status:'draft', at:NOW(), by: state.session.name||'申請人'}],
   };
+}
+
+/* ---------------- ADM-13：商家上架自動審核機器人 ---------------- */
+function runApprovalBot(app){
+  const reasons = [];
+  if(!app.brand || !app.brand.trim()) reasons.push('品牌名稱未填寫');
+  if(!/^\d{8}$/.test(app.taxId||'')) reasons.push('統一編號需為 8 碼數字');
+  if(!app.category) reasons.push('尚未選擇產業類別');
+  if(!(app.branches||[]).some(b=>b.name && b.address && b.phone && b.hours)) reasons.push('至少需一間分店填妥名稱／地址／電話／營業時間');
+  if(!(app.offers||[]).some(o=>o.name && o.content)) reasons.push('至少需一項優惠填妥名稱與內容');
+  if(!app.email || !app.email.trim()) reasons.push('商家後台 Email 未設定');
+  if(!app.password || !app.password.trim()) reasons.push('商家後台密碼未設定');
+  if(!app.agreedTerms) reasons.push('尚未同意合作條款');
+  return {passed: reasons.length===0, reasons};
 }
 function submitApplication(app){
   app.status='submitted';
@@ -815,12 +897,26 @@ function submitApplication(app){
   state.session.applicationId = app.id;
   track('merchant_application_submitted', {applicationId:app.id});
   audit(state.session.name,'送出商家申請', app.id, app.brand);
-  toast('已送出申請，等待審核');
+  state.notifications.unshift({id:uid('no'), type:'已收到申請', channel:'email', to: app.email||'demo@mail.tw', at:NOW(), status:'sent'});
+
+  const bot = runApprovalBot(app);
+  if(bot.passed){
+    app.reviewMode='bot';
+    app.botCheckFailedReasons=[];
+    adminDecideApplication(app, 'approved', '系統自動審核通過：必填欄位與格式檢查皆通過', '審核機器人（Approval Bot）');
+    toast('已送出申請，機器人審核通過並自動發布商家頁');
+  } else {
+    app.reviewMode='manual';
+    app.botCheckFailedReasons=bot.reasons;
+    audit('審核機器人（Approval Bot）','自動審核未通過，轉人工複核', app.id, bot.reasons.join('；'));
+    toast(`已送出申請，機器人檢查未通過（${bot.reasons.length} 項缺漏），轉人工複核`);
+  }
 }
-function adminDecideApplication(app, decision, reason){
-  const actor = 'Ivy（平台管理員）';
+function adminDecideApplication(app, decision, reason, actor){
+  actor = actor || 'Ivy（平台管理員）';
   if(decision==='approved'){
     app.status='approved';
+    app.reviewMode = app.reviewMode || 'manual';
     app.history.push({status:'approved', at:NOW(), by:actor, reason});
     const merchant = {
       id: uid('m'), slug:'m'+state.merchants.length+'-'+encodeURIComponent(app.brand).slice(0,6),
@@ -830,22 +926,26 @@ function adminDecideApplication(app, decision, reason){
       branches: app.branches, offers: app.offers.map(o=>({...o,status:'published'})), campaign:null,
       status:'active', applicationStatus:'approved', featured:false, createdAt: NOW(), applicationId: app.id,
       taxId: app.taxId, businessRegUploaded: app.businessRegUploaded, ownerIdUploaded: app.ownerIdUploaded,
-      members:[{id:uid('mu'), name: app.applicantName, email: app.email, role:'owner'}],
+      members:[{id:uid('mu'), name: app.applicantName, email: app.email, password: app.password, role:'owner'}],
     };
     state.merchants.unshift(merchant);
-    if(app.__isMine){ state.session.merchantId = merchant.id; state.session.applicationId=null; }
-    track('merchant_application_approved', {applicationId:app.id, merchantId:merchant.id});
-    audit(actor,'核准商家申請', app.id, `建立商家 ${merchant.name}`);
-    toast(`已核准「${app.brand}」並發布商家頁`);
+    track('merchant_application_approved', {applicationId:app.id, merchantId:merchant.id, by:actor});
+    audit(actor,'核准商家申請', app.id, `建立商家 ${merchant.name}，商家後台帳號 ${app.email}`);
+    state.notifications.unshift({id:uid('no'), type:'商家審核結果：已核准', channel:'email', to: app.email||'demo@mail.tw', at:NOW(), status:'sent'});
+    toast(`已核准「${app.brand}」並發布商家頁（審核者：${actor}）`);
   } else if(decision==='rejected'){
     app.status='rejected';
+    app.reviewMode = app.reviewMode || 'manual';
     app.history.push({status:'rejected', at:NOW(), by:actor, reason});
     audit(actor,'拒絕商家申請', app.id, reason||'');
+    state.notifications.unshift({id:uid('no'), type:'商家審核結果：已拒絕', channel:'email', to: app.email||'demo@mail.tw', at:NOW(), status:'sent'});
     toast('已拒絕申請');
   } else {
     app.status='changes_requested';
+    app.reviewMode = app.reviewMode || 'manual';
     app.history.push({status:'changes_requested', at:NOW(), by:actor, reason});
     audit(actor,'要求補件', app.id, reason||'');
+    state.notifications.unshift({id:uid('no'), type:'商家審核結果：待補件', channel:'email', to: app.email||'demo@mail.tw', at:NOW(), status:'sent'});
     toast('已要求申請人補件');
   }
 }
@@ -853,31 +953,22 @@ function resubmitApplication(app){
   app.status='submitted';
   app.history.push({status:'submitted', at:NOW(), by: state.session.name});
   audit(state.session.name,'補件後重新送審', app.id, '');
-  toast('已重新送審');
+  const bot = runApprovalBot(app);
+  if(bot.passed){
+    app.reviewMode='bot'; app.botCheckFailedReasons=[];
+    adminDecideApplication(app, 'approved', '系統自動審核通過（補件後重新檢查）', '審核機器人（Approval Bot）');
+    toast('補件後機器人審核通過，已自動發布');
+  } else {
+    app.reviewMode='manual'; app.botCheckFailedReasons=bot.reasons;
+    toast('已重新送審，仍有缺漏將轉人工複核');
+  }
 }
 
-/* which merchant fields are auto vs review (6.3) */
-const MERCHANT_REVIEW_FIELDS = new Set(['name','city','district_main']);
-function updateMerchantField(m, field, value, needsReview){
-  if(needsReview){
-    m.pendingChange = m.pendingChange || {};
-    m.pendingChange[field] = value;
-    m.applicationStatus = 'changes_pending';
-    audit(state.session.name,'提交商家資料修改（待審）', m.id, `${field} → ${value}`);
-    toast('此欄位需重新審核，已送出待審');
-  } else {
-    m[field] = value;
-    audit(state.session.name,'更新商家資料（即時生效）', m.id, `${field} → ${value}`);
-    toast('已更新');
-  }
-}
-function adminApproveMerchantChange(m){
-  if(m.pendingChange){
-    Object.assign(m, m.pendingChange);
-    m.pendingChange=null; m.applicationStatus='approved';
-    audit('Ivy（平台管理員）','核准商家資料修改', m.id, '');
-    toast('已核准修改並上線');
-  }
+function updateMerchantFieldImmediate(m, field, value){
+  // Phase 1：商家自助編輯即時生效，不分「可直接生效／須重新送審」（決定 H，取消 06.3 的欄位分流）
+  m[field] = value;
+  audit(state.merchantSession.email||state.session.name,'商家自助編輯商家資料（即時生效）', m.id, `${field} → ${value}`);
+  toast('已更新，立即生效');
 }
 function submitCampaignDraft(m, campaign){
   campaign.status='in_review';
@@ -984,21 +1075,21 @@ function promptReason(title, desc, onConfirm){
 const SECTIONS = [
   {key:'public', label:'公開網站／會員', dot:'var(--accent)', items:[
     ['/','首頁'],['/merchants','商家列表'],['/plans','會員方案'],
-    ['/card','會員卡'],['/merchant/apply','商家申請'],['/account','會員中心'],
+    ['/gift','贈送會員'],['/card','會員卡'],['/merchant/apply','商家申請'],['/account','會員中心'],
   ]},
-  {key:'merchant', label:'商家區', dot:'var(--accent-2)', items:[
-    ['/merchant','商家狀態（唯讀）'],
+  {key:'merchant', label:'商家區（Email／密碼登入）', dot:'var(--accent-2)', items:[
+    ['/merchant/login','商家登入'],['/merchant','商家後台（自助編輯）'],
   ]},
   {key:'admin', label:'管理區', dot:'#8A5FD9', items:[
-    ['/admin','商家審核＋稽核'],
+    ['/admin','商家審核（機器人＋人工）＋稽核'],
   ]},
 ];
 
 function roleLabel(){
   const s = state.session;
+  if(state.merchantSession.loggedIn) return '商家管理者（Email 登入）';
   if(s.isPlatformAdmin) return '平台管理員檢視';
   if(!s.loggedIn) return '訪客';
-  if(s.merchantId) return '商家管理者';
   const eff = membershipEffectiveStatus(myMembership());
   if(eff==='active'||eff==='expiring') return '有效會員';
   return '一般帳戶';
@@ -1036,7 +1127,7 @@ function renderRail(path){
       <div class="brand-mark">CP</div>
       <div><div class="brand-name">CoPass</div><div class="brand-sub">Phase 1 · 核心驗證版</div></div>
     </div>
-    <div class="notice info" style="margin:0;"><span class="ic">🧪</span><div><b>這是 Phase 1（MVP 核心驗證）版本</b>，只包含「商家上架 → 購買 → 出示會員卡」這條驗證循環，見 <code>docs/開發排程與MVP規劃.md</code>。完整版（含贈送、商家自助、完整後台等 Phase 2–4 功能）另見 <a href="../index.html" style="color:var(--accent);font-weight:700;">完整 prototype →</a></div></div>
+    <div class="notice info" style="margin:0;"><span class="ic">🧪</span><div><b>這是 Phase 1（MVP 核心驗證）版本（V3）</b>，涵蓋「商家自助上架（機器人審核） → 消費者付費或贈送 → 出示會員卡」核心驗證循環，見 <code>docs/開發排程與MVP規劃.md</code>。完整版（含優惠檔期、邀請碼、商家多帳號、證件審查等 Phase 2–4 功能）另見 <a href="../index.html" style="color:var(--accent);font-weight:700;">完整 prototype →</a></div></div>
     <div class="rail-card">
       <div class="rail-title">功能地圖（Phase 1）</div>
       ${SECTIONS.map(sec=>`
@@ -1050,11 +1141,12 @@ function renderRail(path){
       <div class="rail-title">目前模擬身分</div>
       <div class="kv">
         <dt>角色</dt><dd>${esc(roleLabel())}</dd>
-        <dt>帳號</dt><dd>${state.session.loggedIn? esc(state.session.name):'未登入'}</dd>
-        <dt>手機</dt><dd>${state.session.phone? esc(state.session.phone):'—'}</dd>
+        <dt>LINE 帳號</dt><dd>${state.session.loggedIn? esc(state.session.name):'未登入'}</dd>
+        <dt>加入官方帳號</dt><dd>${state.session.loggedIn? (state.session.addedOfficialAccount?'已加入':'尚未加入'):'—'}</dd>
+        <dt>商家後台</dt><dd>${state.merchantSession.loggedIn? esc(state.merchantSession.email):'未登入'}</dd>
       </div>
     </div>
-    <div class="rail-note">依 <code>docs/開發排程與MVP規劃.md</code> 第 3 節「Phase 1」範圍製作。<b>註冊與登入唯一入口為 LINE LIFF</b>，不含 Google／Apple。刻意省略贈送、商家自助維護、優惠檔期、邀請碼、商家多帳號、證件審查等 Phase 2–4 功能，藉此討論「先做這麼多要花多少」。所有資料為前端模擬（localStorage）。</div>
+    <div class="rail-note">依 <code>docs/開發排程與MVP規劃.md</code> 第 3 節「Phase 1」範圍製作（V3 版）。<b>消費者唯一登入入口為 LINE LIFF</b>（免手機 OTP），<b>商家／管理員為 Email／密碼登入</b>，兩套帳號系統完全分開。本輪納入贈送（24 小時未領取自動退款）與商家自助編輯＋機器人自動審核；優惠檔期、邀請碼、商家多帳號、證件審查等仍留待 Phase 2–4。所有資料為前端模擬（localStorage）。</div>
   `;
 }
 
@@ -1085,24 +1177,28 @@ function toggleDev(force){
 function quickSetRole(kind){
   const s = state.session;
   if(kind==='guest'){
-    s.loggedIn=false; s.name=''; s.phone=''; s.identities=[]; s.isPlatformAdmin=false; s.merchantId=null;
+    s.loggedIn=false; s.name=''; s.phone=''; s.identities=[]; s.isPlatformAdmin=false; s.addedOfficialAccount=false;
   }
   if(kind==='member-none'){
-    s.loggedIn=true; s.name='示範會員 Amy'; s.phone='0955-000-111'; s.identities=['line']; s.isPlatformAdmin=false; s.merchantId=null;
+    s.loggedIn=true; s.name='示範會員 Amy'; s.phone='0955-000-111'; s.identities=['line']; s.isPlatformAdmin=false; s.addedOfficialAccount=true;
     state.memberships = state.memberships.filter(m=>m.owner!=='me');
   }
   if(kind==='member-active'){
-    s.loggedIn=true; s.name='示範會員 Amy'; s.phone='0955-000-111'; s.identities=['line']; s.isPlatformAdmin=false; s.merchantId=null;
+    s.loggedIn=true; s.name='示範會員 Amy'; s.phone='0955-000-111'; s.identities=['line']; s.isPlatformAdmin=false; s.addedOfficialAccount=true;
     if(!myMembership()) createMembership({owner:'me', planId:'basic', months:3, source:'purchase'});
   }
   if(kind==='merchant'){
-    s.loggedIn=true; s.name='商家管理者 Ken'; s.phone='0966-777-888'; s.identities=['line']; s.isPlatformAdmin=false;
     let m = state.merchants.find(x=>x.__demoOwner);
     if(!m){ m = state.merchants[0]; m.__demoOwner=true; }
-    s.merchantId = m.id;
+    m.members = m.members||[];
+    if(!m.members.some(mm=>mm.email==='demo-merchant@example.tw')){
+      m.members.unshift({id:uid('mu'), name:'商家管理者 Ken', email:'demo-merchant@example.tw', password:'demo1234', role:'owner'});
+    }
+    state.merchantSession = {loggedIn:true, email:'demo-merchant@example.tw', merchantId:m.id};
+    audit('demo-merchant@example.tw','商家登入成功（Demo 捷徑）','merchant_auth', m.name);
   }
   if(kind==='admin'){
-    s.loggedIn=true; s.name='Ivy（平台管理員）'; s.isPlatformAdmin=true;
+    s.loggedIn=true; s.name='Ivy（平台管理員）'; s.isPlatformAdmin=true; s.addedOfficialAccount=true;
   }
   save(); toggleDev(true); navigate(kind==='merchant'?'/merchant':kind==='admin'?'/admin':'/');
   toast('已切換模擬身分：'+roleLabel());
@@ -1116,6 +1212,12 @@ function devAdvanceExpiry(kind){
   if(kind==='reset') m.endAt = NOW()+30*DAY;
   save(); render(); toast('已模擬時間快轉');
 }
+function advanceMockClock(ms){
+  mockNowOffset += ms;
+  checkGiftExpiry();
+  save(); render();
+  toast('已模擬時間前進，逾期未領取的贈送已自動退款（若有）');
+}
 function renderDevConsole(){
   return `
     <button class="devbtn" onclick="toggleDev()">🛠️ Prototype 控制台${devOpen?' ✕':''}</button>
@@ -1127,7 +1229,7 @@ function renderDevConsole(){
             <button class="btn btn-sm btn-outline" onclick="quickSetRole('guest')">訪客</button>
             <button class="btn btn-sm btn-outline" onclick="quickSetRole('member-none')">一般帳戶</button>
             <button class="btn btn-sm btn-outline" onclick="quickSetRole('member-active')">有效會員</button>
-            <button class="btn btn-sm btn-outline" onclick="quickSetRole('merchant')">商家管理者</button>
+            <button class="btn btn-sm btn-outline" onclick="quickSetRole('merchant')">商家登入（Demo）</button>
           </div>
           <div style="margin-top:6px;"><button class="btn btn-sm btn-soft btn-block" onclick="quickSetRole('admin')">平台管理員</button></div>
         </div>
@@ -1139,6 +1241,14 @@ function renderDevConsole(){
             <button class="btn btn-sm btn-outline" onclick="devAdvanceExpiry('expired')">快轉：已過期</button>
             <button class="btn btn-sm btn-outline" onclick="devAdvanceExpiry('grace')">快轉：寬限期</button>
           </div>
+        </div>
+        <div>
+          <h4>贈送 24 小時自動退款模擬（GIFT-09／SYS-09）</h4>
+          <button class="btn btn-sm btn-outline btn-block" onclick="advanceMockClock(25*3600000)">模擬時間前進 25 小時</button>
+        </div>
+        <div>
+          <h4>LINE 官方帳號好友（ACC-07）</h4>
+          <button class="btn btn-sm btn-outline btn-block" onclick="state.session.addedOfficialAccount=false; save(); render(); toast('已重置，下次進入需登入頁面會再次要求加好友');">重置「已加好友」狀態</button>
         </div>
         <div>
           <h4>資料</h4>
@@ -1161,6 +1271,8 @@ function renderPage(path){
     if(seg[0]==='merchants' && seg[1]) return pageMerchantDetail(seg[1]);
     if(base==='/plans') return pagePlans();
     if(base==='/buy') return pageBuy(params);
+    if(base==='/gift') return pageGift();
+    if(seg[0]==='gift' && seg[1]==='claim' && seg[2]) return pageGiftClaim(seg[2]);
     if(base==='/merchant/apply') return pageMerchantApply();
     if(base==='/card') return pageCard(params);
     if(base==='/login') return pageLogin(params);
@@ -1168,6 +1280,13 @@ function renderPage(path){
     if(base==='/terms') return pageStatic('terms');
     if(base==='/privacy') return pageStatic('privacy');
     if(base==='/account') return pageAccountHome();
+    if(base==='/account/card') return pageCard(params);
+    if(base==='/account/membership') return pageAccountMembership();
+    if(base==='/account/orders') return pageAccountOrders();
+    if(base==='/account/gifts') return pageAccountGifts();
+    if(base==='/account/invite') return pageAccountInvite();
+    if(base==='/account/settings') return pageAccountSettings();
+    if(base==='/merchant/login') return pageMerchantLogin();
     if(base==='/merchant') return pageMerchantWorkspace(params);
     if(base==='/admin') return pageAdmin(params);
     return pageNotFound(path);
@@ -1206,6 +1325,7 @@ function pageHome(){
       <p>加入會員後，向特約商家出示數位會員卡，即可依商家公告條件享有優惠。</p>
       <div class="hero-actions">
         ${btn('立即購買會員',"navigate('/plans')",'btn-primary')}
+        ${btn('贈送會員給朋友',"navigate('/gift')",'btn-ghost')}
       </div>
     </div>
 
@@ -1235,10 +1355,11 @@ function pageHome(){
       <div class="row between">
         <div>
           <div style="font-weight:800;font-size:14px;">是特約商家嗎？</div>
-          <div style="font-size:12px;color:var(--ink-soft);">免費加入，維持兩項優惠即可曝光給付費會員</div>
+          <div style="font-size:12px;color:var(--ink-soft);">免費加入，維持兩項優惠即可曝光給付費會員；核准後可自助編輯資料</div>
         </div>
       </div>
       ${btn('申請成為特約商家',"navigate('/merchant/apply')",'btn-accent2 btn-block')}
+      ${btn('已核准商家？前往後台登入',"navigate('/merchant/login')",'btn-outline btn-block')}
     </div>
 
     <div class="footer-note">
@@ -1392,13 +1513,13 @@ function pagePlans(){
 function pageBuy(params){
   const planId = params.get('plan') || 'basic';
   const plan = state.plans.find(p=>p.id===planId) || state.plans[0];
-  const billing = 'conbini'; // Phase 1 只做一種付款方式，先驗證願不願意付費（見規劃文件第 3 節）
-  const months = Number(params.get('months')||state.planSettings.conbiniPeriods[0]);
-  const amounts = calcAmounts(plan.price, months, billing);
+  const billing = params.get('billing') || 'card_single'; // 'card_single'（PAY-08 單筆） | 'card_recurring'（PAY-02 定期定額）
+  const months = billing==='card_recurring' ? 1 : Number(params.get('months')||state.planSettings.singleChargePeriods[0]);
+  const amounts = calcAmounts(plan.price, months);
 
   const body = `<div class="page">
     <div class="page-head"><div class="eyebrow">Checkout</div><div class="page-title">購買會員資格</div>
-      <div class="page-desc">Phase 1 先只做超商一次性預付，信用卡自動續訂留待 Phase 2（依轉換率數據決定優先順序）。</div></div>
+      <div class="page-desc">Phase 1 僅支援信用卡，統一走同一家第三方金流（綠界／藍新擇一，待決策 #2）：單筆扣款（<code>PAY-08</code>）或定期定額自動續訂（<code>PAY-02</code>）。超商代碼已永久移除。</div></div>
 
     <div class="card">
       <div class="row between"><b>${esc(plan.name)}</b><span class="tnum" style="font-weight:800;">${money(plan.price)}／月</span></div>
@@ -1406,34 +1527,42 @@ function pageBuy(params){
     </div>
 
     <div class="field">
-      <label>預付期間</label>
-      <select onchange="setQueryParam('/buy','months',this.value)">
-        ${state.planSettings.conbiniPeriods.map(mo=>`<option value="${mo}" ${months===mo?'selected':''}>${mo} 個月</option>`).join('')}
-      </select>
-      <div class="hint">超商代碼一次性付款，不自動續訂。</div>
+      <label>付款方式</label>
+      <div class="chips">
+        <button class="chip ${billing==='card_single'?'active':''}" onclick="setQueryParam('/buy','billing','card_single')">信用卡單筆扣款</button>
+        <button class="chip ${billing==='card_recurring'?'active':''}" onclick="setQueryParam('/buy','billing','card_recurring')">信用卡定期定額</button>
+      </div>
+      <div class="hint">${billing==='card_recurring'? '每月自動扣款續訂；可隨時取消下一期（PAY-05，Phase 2），當期到期日前仍可使用。':'一次性授權扣款，不自動續訂，到期需再次購買。'}</div>
     </div>
+
+    ${billing==='card_single'? `
+    <div class="field">
+      <label>購買期間</label>
+      <select onchange="setQueryParam('/buy','months',this.value)">
+        ${state.planSettings.singleChargePeriods.map(mo=>`<option value="${mo}" ${months===mo?'selected':''}>${mo} 個月</option>`).join('')}
+      </select>
+    </div>`:''}
 
     <div class="card stack">
-      <div class="section-title" style="font-size:12.5px;">金額明細</div>
+      <div class="section-title" style="font-size:12.5px;">金額明細（PAY-04）</div>
       <div class="row between"><span style="font-size:12.5px;color:var(--ink-soft);">會員資格價格</span><span class="tnum">${money(amounts.membership_amount)}</span></div>
-      ${amounts.handling_fee? `<div class="row between"><span style="font-size:12.5px;color:var(--ink-soft);">超商處理費（消費者負擔）</span><span class="tnum">${money(amounts.handling_fee)}</span></div>`:''}
       <hr class="hr" />
       <div class="row between"><b>應付總額</b><b class="tnum">${money(amounts.gross_amount)}</b></div>
+      <div style="font-size:11px;color:var(--ink-faint);">內部參考：金流刷卡手續費約 ${money(amounts.processor_fee)}（平台吸收，非向使用者另計）</div>
     </div>
 
-    ${btn('產生超商繳費代碼', `startCheckout('${plan.id}','${billing}',${months})`, 'btn-primary btn-block')}
-    <div class="footer-note">付款完成僅認金流伺服器回呼，畫面上的「成功」為模擬回呼觸發（09.1）。</div>
+    ${btn(billing==='card_recurring'?'授權信用卡並開始定期定額':'確認付款（單筆扣款）', `startCheckout('${plan.id}','${billing}',${months})`, 'btn-primary btn-block')}
+    <div class="footer-note">付款完成僅認金流伺服器回呼（<code>PAY-03</code>），畫面上的「成功」為模擬回呼觸發。</div>
   </div>`;
   return body;
 }
 
 function startCheckout(planId, billing, months){
   if(!requireLogin('/buy?plan='+planId+'&billing='+billing+'&months='+months)) return;
-  if(!state.session.phone){ openPhoneModal(()=>startCheckout(planId,billing,months)); return; }
   openModal(`
     <button class="modal-close" onclick="closeModal()">✕</button>
-    <h3>${billing==='card'?'信用卡定期定額授權中…':'產生超商繳費代碼中…'}</h3>
-    <p style="font-size:12.5px;color:var(--ink-soft);">模擬導向第三方金流（綠界 ECPay／藍新 NewebPay 擇一）的整合式付款頁；實際開通的付款工具以商店審核結果為準（09.1、<code>SYS-05</code>）。</p>
+    <h3>${billing==='card_recurring'?'信用卡定期定額授權中…':'信用卡單筆扣款處理中…'}</h3>
+    <p style="font-size:12.5px;color:var(--ink-soft);">模擬導向第三方金流（綠界 ECPay／藍新 NewebPay 擇一）的整合式付款頁；實際開通的付款工具以商店審核結果為準（<code>SYS-05</code>）。</p>
     <div class="stack" style="align-items:center;padding:20px 0;">
       <div style="font-size:34px;">⏳</div>
       <div style="font-size:12.5px;color:var(--ink-faint);">等待金流伺服器回呼…</div>
@@ -1455,65 +1584,114 @@ function startCheckout(planId, billing, months){
   }, 1100);
 }
 
+let giftDraftRecipients = []; // 暫存於編輯中的贈送對象名單（GIFT-07 多筆贈送），非持久化
 function pageGift(){
-  const planId = 'basic';
   return `<div class="page">
     <div class="page-head"><div class="eyebrow">Gift</div><div class="page-title">贈送會員資格</div>
-      <div class="page-desc">贈送的是有期限的會員資格，不是點數卡或儲值金（10 章）。</div></div>
+      <div class="page-desc">任何已登入帳戶都能購買贈送，<b>不檢查自己是否持有會籍</b>（<code>GIFT-01</code>，本輪推翻限會員身分的舊規則）。</div></div>
 
     <div class="field"><label>選擇方案</label>
       <select id="gift-plan">${state.plans.map(p=>`<option value="${p.id}">${p.name}（${money(p.price)}／月）</option>`).join('')}</select>
     </div>
     <div class="field"><label>贈送期間</label>
-      <select id="gift-months">${state.planSettings.conbiniPeriods.map(mo=>`<option value="${mo}" ${mo===3?'selected':''}>${mo} 個月</option>`).join('')}</select>
+      <select id="gift-months">${state.planSettings.singleChargePeriods.map(mo=>`<option value="${mo}" ${mo===3?'selected':''}>${mo} 個月</option>`).join('')}</select>
     </div>
-    <div class="field"><label>受贈者 Email（選填，也可只產生分享連結）</label>
-      <input type="email" id="gift-email" placeholder="friend@example.com" />
-      <div class="hint">單次領取 token，已領取後不可轉贈，未領取期限由後台設定。</div>
+
+    <div class="section">
+      <div class="section-title">贈送對象（<code>GIFT-07</code> 多筆贈送，可一次指定多位好友）</div>
+      <div class="stack">
+        ${giftDraftRecipients.map((r,i)=>`<div class="list-row"><div class="lr-main"><div class="lr-title">${esc(r)}</div></div><button class="link-btn" onclick="removeGiftRecipient(${i})">移除</button></div>`).join('') || `<div class="empty" style="padding:14px;">尚未加入任何贈送對象</div>`}
+      </div>
+      <div class="row" style="gap:8px;">
+        <input type="text" id="gift-recipient-input" placeholder="好友暱稱（模擬從 LINE 好友清單挑選）" style="flex:1;" />
+        ${btn('+ 加入名單','addGiftRecipient()','btn-outline')}
+      </div>
     </div>
+
+    <div class="card stack">
+      <div class="section-title" style="font-size:12.5px;">費用揭露（PAY-04）</div>
+      <div style="font-size:12px;color:var(--ink-soft);line-height:1.6;">結帳時依「單價 × 份數」計算應付總額（信用卡單筆扣款，<code>PAY-08</code>）；每份各自產生獨立領取連結，領取期限固定 <b>24 小時</b>（<code>GIFT-05</code>），逾時未領取將自動退款給你（<code>GIFT-09</code>）。</div>
+    </div>
+
     ${btn('付款並產生贈送連結','submitGift()','btn-primary btn-block')}
   </div>`;
 }
+function addGiftRecipient(){
+  const input = $('#gift-recipient-input');
+  const v = input.value.trim();
+  if(!v){ toast('請輸入好友暱稱'); return; }
+  giftDraftRecipients.push(v);
+  input.value='';
+  render();
+}
+function removeGiftRecipient(i){
+  giftDraftRecipients.splice(i,1);
+  render();
+}
 function submitGift(){
   if(!requireLogin('/gift')) return;
-  if(!state.session.phone){ openPhoneModal(()=>submitGift()); return; }
-  const planId = $('#gift-plan').value, months = Number($('#gift-months').value), email = $('#gift-email').value.trim();
-  const gift = createGift({planId, months, recipientEmail:email});
+  if(giftDraftRecipients.length===0){ toast('請至少加入一位贈送對象'); return; }
+  const planId = $('#gift-plan').value, months = Number($('#gift-months').value);
+  const recipients = giftDraftRecipients.slice();
+  const gifts = createGiftBatch({planId, months, recipients});
+  giftDraftRecipients = [];
   render();
-  const claimUrl = location.origin+location.pathname+'#/gift/claim/'+gift.token;
+  openGiftShareModal(gifts);
+}
+function openGiftShareModal(gifts){
   openModal(`
     <button class="modal-close" onclick="closeModal()">✕</button>
     <h3>贈送已建立 🎁</h3>
-    <p style="font-size:12.5px;color:var(--ink-soft);">分享下方連結給朋友，對方登入並補手機後即可領取。</p>
-    <div class="card" style="word-break:break-all;font-family:var(--font-mono);font-size:11.5px;margin:10px 0;">${esc(claimUrl)}</div>
-    ${btn('前往體驗領取流程 →', `closeModal(); navigate('/gift/claim/${gift.token}')`, 'btn-primary btn-block')}
-    ${btn('查看我的贈送紀錄', "closeModal(); navigate('/account/gifts')", 'btn-outline btn-block')}
-  `);
+    <p style="font-size:12.5px;color:var(--ink-soft);">共 ${gifts.length} 份，各自 24 小時內未領取將自動退款給你。點擊下方按鈕模擬透過 LINE 原生分享（<code>GIFT-08</code>）傳送領取連結給對象。</p>
+    <div class="stack" style="margin:10px 0;">
+      ${gifts.map(g=>`
+        <div class="card stack">
+          <div class="row between"><b style="font-size:12.5px;">${esc(g.recipientLabel||'（未命名好友）')}</b>${pill(g.status)}</div>
+          <div style="font-size:11px;color:var(--ink-faint);">領取期限：${fmtDateTime(g.expiresAt)}</div>
+          <button class="btn btn-sm ${g.sharedViaLine?'btn-soft':'btn-primary'}" onclick="shareGiftViaLine('${g.id}')" ${g.sharedViaLine?'disabled':''}>${g.sharedViaLine?'✓ 已透過 LINE 分享':'透過 LINE 分享給好友'}</button>
+        </div>`).join('')}
+    </div>
+    ${btn('完成，查看我的贈送紀錄', "closeModal(); navigate('/account/gifts')", 'btn-outline btn-block')}
+  `, ()=>{ render(); });
+}
+function shareGiftViaLine(giftId){
+  const g = state.gifts.find(x=>x.id===giftId);
+  if(!g) return;
+  g.sharedViaLine = true;
+  track('gift_shared_via_line', {giftId});
+  audit(state.session.name,'透過 LINE 原生分享贈送連結（GIFT-08）', giftId, g.recipientLabel||'');
+  save();
+  const gifts = state.gifts.filter(x=>x.orderId===g.orderId);
+  openGiftShareModal(gifts);
+  toast('已模擬透過 LINE 分享領取連結');
 }
 
 function pageGiftClaim(token){
+  checkGiftExpiry();
   const gift = state.gifts.find(g=>g.token===token);
   if(!gift) return `<div class="page"><div class="empty">找不到這個贈送連結，可能已失效。</div></div>`;
   const plan = state.plans.find(p=>p.id===gift.planId);
+  const remainHrs = Math.max(0, Math.ceil((gift.expiresAt-NOW())/3600000));
   return `<div class="page">
     <div class="hero" style="background:linear-gradient(150deg,var(--accent-2) 0%, #1a2e22 130%);">
       <div class="kicker">You've got a gift</div>
       <h1>朋友送你 ${esc(plan.name)} × ${gift.months} 個月</h1>
-      <p>登入並確認手機後即可領取，成為 CoPass 會員。</p>
+      <p>以 LINE LIFF 登入並確認領取即可成為 CoPass 會員（免補手機，決定 D）。</p>
     </div>
     <div class="card kv">
       <dt>方案</dt><dd>${esc(plan.name)}</dd>
       <dt>期間</dt><dd>${gift.months} 個月</dd>
-      <dt>狀態</dt><dd>${pill(gift.status)}</dd>
-      <dt>領取期限</dt><dd>${fmtDate(gift.expiresAt)}</dd>
+      <dt>狀態</dt><dd>${pill(gift.status, gift.status==='refunded'?'已逾期退款':undefined)}</dd>
+      <dt>領取期限</dt><dd>${fmtDateTime(gift.expiresAt)}${gift.status==='available'? ` · <span class="pill ${remainHrs<=6?'tone-danger':'tone-warning'}">剩餘 ${remainHrs} 小時</span>`:''}</dd>
     </div>
     ${gift.status==='available'? btn('登入並領取','claimGiftFlow(\''+token+'\')','btn-primary btn-block') :
-      `<div class="notice ${gift.status==='claimed'?'info':'warn'}"><span class="ic">${gift.status==='claimed'?'✅':'⚠️'}</span><div>${gift.status==='claimed'?'此連結已領取（單次領取，不可轉贈）。':'此連結已失效。'}</div></div>`}
+      gift.status==='claimed'? `<div class="notice info"><span class="ic">✅</span><div>此連結已領取（單次領取，不可轉贈）。</div></div>` :
+      `<div class="notice danger"><span class="ic">⛔</span><div>此贈送已超過 24 小時未領取，系統已自動退款給原購買者（<code>GIFT-09</code>）。</div></div>`}
   </div>`;
 }
 function claimGiftFlow(token){
   if(!requireLogin('/gift/claim/'+token)) return;
-  if(!state.session.phone){ openPhoneModal(()=>claimGiftFlow(token)); return; }
+  checkGiftExpiry();
   const gift = state.gifts.find(g=>g.token===token);
   if(!gift || gift.status!=='available'){ toast('這個連結已無法領取'); render(); return; }
   const mem = claimGift(gift);
@@ -1594,28 +1772,6 @@ function renderMemberCard(mem, eff){
   </div>`;
 }
 
-function openPhoneModal(onDone){
-  openModal(`
-    <button class="modal-close" onclick="closeModal()">✕</button>
-    <h3>補填手機號碼</h3>
-    <p style="font-size:12.5px;color:var(--ink-soft);">手機號碼必填，原則上一個有效帳戶不得重複；此步驟可設定在購買、領取贈送或首次顯示會員卡前執行（03.1）。</p>
-    <div class="field"><label>手機號碼</label><input type="tel" id="phone-input" placeholder="09xx-xxx-xxx" /></div>
-    <div class="field"><label><input type="checkbox" id="terms-check" checked style="width:auto;margin-right:6px;" />我同意服務條款與隱私權政策</label></div>
-    ${btn('送出並取得簡訊驗證碼（模擬）','confirmPhone()','btn-primary btn-block')}
-  `, null);
-  window.__phoneDone = onDone;
-}
-function confirmPhone(){
-  const v = $('#phone-input').value.trim();
-  if(!v){ toast('請輸入手機號碼'); return; }
-  if(!$('#terms-check').checked){ toast('請同意服務條款'); return; }
-  state.session.phone = v;
-  save();
-  closeModal();
-  toast('手機驗證完成（模擬 OTP）');
-  const cb = window.__phoneDone; window.__phoneDone=null;
-  if(cb) cb();
-}
 
 function pageLogin(params){
   return `<div class="page">
@@ -1625,14 +1781,14 @@ function pageLogin(params){
     <div class="stack">
       ${btn('以 LINE 帳號繼續（模擬 LIFF 授權）','socialLogin(\'line\')','btn-block','style="background:#06C755;color:#fff;"')}
     </div>
-    <div class="notice info"><span class="ic">🔒</span><div>取得 LINE 識別後仍需補填手機並完成驗證（03.1）。帳戶資料表仍保留多來源結構，日後要加回 Google／Apple 不需重建帳戶模型。</div></div>
+    <div class="notice info"><span class="ic">🔒</span><div>決定 D：註冊免手機 OTP 驗證。取得 LINE 識別即可完成註冊，僅需再加入官方帳號好友（ACC-07）。帳戶資料表仍保留多來源結構，日後要加回 Google／Apple 不需重建帳戶模型。</div></div>
   </div>`;
 }
 function socialLogin(provider){
   doMockLogin(provider);
   save();
-  if(!state.session.phone){
-    openPhoneModal(()=>{ save(); toast('登入完成'); navigate(state.session.pendingReturnTo||'/'); render(); });
+  if(!state.session.addedOfficialAccount){
+    openLineOaGate(()=>{ save(); toast('登入完成'); navigate(state.session.pendingReturnTo||'/'); render(); });
   } else {
     toast('登入完成');
     navigate(state.session.pendingReturnTo||'/');
@@ -1856,7 +2012,7 @@ function pageAccountOrders(){
       ${list.map(o=>`
         <div class="card stack">
           <div class="row between"><b style="font-size:12.5px;">${esc(o.planName)} · ${o.type==='gift'?'贈送':'自用'}</b>${pill(o.status)}</div>
-          <div class="kv"><dt>訂單編號</dt><dd class="tnum">${o.id}</dd><dt>付款方式</dt><dd>${o.billing==='card'?'信用卡月繳':'超商預付 '+o.months+' 個月'}</dd><dt>金額</dt><dd class="tnum">${money(o.amounts.gross_amount)}</dd><dt>時間</dt><dd>${fmtDateTime(o.createdAt)}</dd></div>
+          <div class="kv"><dt>訂單編號</dt><dd class="tnum">${o.id}</dd><dt>付款方式</dt><dd>${o.billing==='card_recurring'?'信用卡定期定額（PAY-02）':'信用卡單筆扣款 '+o.months+' 個月（PAY-08）'}</dd><dt>金額</dt><dd class="tnum">${money(o.amounts.gross_amount)}</dd><dt>時間</dt><dd>${fmtDateTime(o.createdAt)}</dd></div>
         </div>`).join('') || '<div class="empty">尚無訂單</div>'}
     </div>
   </div>`;
@@ -1947,68 +2103,74 @@ function copyInviteLink(){
 }
 
 /* ================= MERCHANT WORKSPACE ================= */
-function pageMerchantWorkspace(params){
-  if(!requireLogin('/merchant')) return '';
-  if(!state.session.merchantId){
-    const app = myApplication();
-    return `<div class="page">
-      <div class="page-head"><div class="eyebrow">Merchant</div><div class="page-title">商家狀態</div></div>
-      <div class="empty">
-        <div style="font-size:26px;">🏪</div>
-        <div>${app? '申請審核中，核准後會在這裡看到商家狀態。':'此帳戶尚未申請成為特約商家。'}</div>
-        ${btn(app?'查看申請狀態':'立即申請',"navigate('/merchant/apply')",'btn-primary')}
-      </div>
-    </div>`;
-  }
-  const m = myMerchant();
+/* SYS-08：商家 Email／密碼登入頁，與消費者 LINE 登入系統完全分開 */
+function pageMerchantLogin(){
   return `<div class="page">
-    <div class="page-head"><div class="eyebrow">Merchant</div><div class="page-title">${esc(m.name)}</div>
-      <div class="row" style="gap:6px;">${pill(m.status)}</div>
-      <div class="page-desc">Phase 1 是唯讀狀態頁：如需更新商家資料、分店或優惠，請聯繫客服代為處理。商家自助維護（分店／優惠／檔期／素材／多帳號）留待 Phase 2–4。</div></div>
+    <div class="page-head"><div class="eyebrow">Merchant Login</div><div class="page-title">商家登入</div>
+      <div class="page-desc">商家以 Email／密碼登入並自助編輯商家檔案與優惠（Phase 1），與消費者 LINE 登入系統完全分開，不需要 LINE 帳號。</div></div>
     <div class="card stack">
-      <div class="section-title" style="font-size:12.5px;">合作狀態</div>
-      <div class="kv"><dt>核准時間</dt><dd>${fmtDate(m.createdAt)}</dd><dt>分店數</dt><dd>${m.branches.length}</dd></div>
+      <div class="field"><label>Email</label><input type="email" id="merchant-login-email" placeholder="owner@example.tw" /></div>
+      <div class="field"><label>密碼</label><input type="text" id="merchant-login-password" placeholder="••••••••" /></div>
+      ${btn('登入','submitMerchantLogin()','btn-primary btn-block')}
     </div>
-    <div class="section">
-      <div class="section-title">兩項長期優惠</div>
-      <div class="stack">${m.offers.map(o=>`<div class="card"><b style="font-size:13px;">${esc(o.name)}</b><div style="font-size:12px;color:var(--ink-soft);margin-top:3px;">${esc(o.content)}</div></div>`).join('')}</div>
-    </div>
-    ${btn('查看公開頁面', `navigate('/merchants/${m.slug}')`,'btn-outline btn-block')}
+    <div class="notice info"><span class="ic">🔒</span><div>示範帳號：任意 Email／密碼皆可（prototype 不驗證真實帳密）。</div></div>
+    <div class="footer-note">尚未申請成為特約商家？<a href="javascript:void 0" onclick="navigate('/merchant/apply')">前往申請表建立帳號 →</a></div>
+    <div class="footer-note">一般消費者請使用 <a href="javascript:void 0" onclick="navigate('/login')">LINE 登入 →</a></div>
   </div>`;
 }
-function merchantTabProfile_unused(m){
-  const pending = m.pendingChange||{};
+function submitMerchantLogin(){
+  const email = ($('#merchant-login-email').value||'').trim();
+  const password = ($('#merchant-login-password').value||'').trim();
+  if(!email || !password){ toast('請輸入 Email 與密碼'); return; }
+  let m = state.merchants.find(x=> (x.members||[]).some(mm=>mm.email===email));
+  if(!m){ m = state.merchants.find(x=>x.__demoOwner) || state.merchants[0]; m.__demoOwner = true; }
+  state.merchantSession = {loggedIn:true, email, merchantId:m.id};
+  audit(email,'商家登入成功（Email／密碼，SYS-08）','merchant_auth', m.name);
+  save();
+  toast('登入完成');
+  navigate('/merchant');
+}
+function merchantLogout(){
+  audit(state.merchantSession.email||'商家','商家登出','merchant_auth','');
+  state.merchantSession = {loggedIn:false, email:'', merchantId:null};
+  save(); navigate('/merchant/login'); toast('已登出商家帳號');
+}
+function pageMerchantWorkspace(params){
+  if(!state.merchantSession.loggedIn){ navigate('/merchant/login'); return ''; }
+  const m = myMerchant();
+  if(!m){
+    return `<div class="page">
+      <div class="page-head"><div class="eyebrow">Merchant</div><div class="page-title">商家後台</div></div>
+      <div class="empty"><div style="font-size:26px;">🏪</div><div>找不到對應的商家資料。</div>${btn('登出重試','merchantLogout()','btn-outline')}</div>
+    </div>`;
+  }
+  const tab = (params && params.get('tab')) || 'profile';
+  const tabs = [['profile','商家檔案'],['branches','分店'],['offers','優惠']];
+  const map = {profile:merchantTabProfile, branches:merchantTabBranches, offers:merchantTabOffers};
+  return `<div class="page">
+    <div class="page-head"><div class="eyebrow">Merchant</div><div class="page-title">${esc(m.name)}</div>
+      <div class="row" style="gap:6px;">${pill(m.status)}<span class="pill tone-accent">${esc(state.merchantSession.email)}</span></div>
+      <div class="page-desc"><b>Phase 1：商家自助編輯即時生效，尚無內容審核機制</b>（詳見規劃文件風險說明）。機器人（<code>ADM-13</code>）僅於申請上架時檢查欄位完整性，之後編輯不再逐筆審核。</div></div>
+    <div class="tabs-strip">${tabs.map(([k,l])=>`<button class="${tab===k?'active':''}" onclick="setQueryParam('/merchant','tab','${k}')">${l}</button>`).join('')}</div>
+    ${(map[tab]||merchantTabProfile)(m)}
+    ${btn('查看公開頁面', `navigate('/merchants/${m.slug}')`,'btn-outline btn-block')}
+    ${btn('登出商家帳號','merchantLogout()','btn-outline btn-block')}
+  </div>`;
+}
+function merchantTabProfile(m){
   return `<div class="stack">
     <div class="card stack">
-      <div class="field"><label>${reviewBadge(true)} 商家名稱</label>
-        <input type="text" value="${esc(pending.name??m.name)}" onchange="updateMerchantField(myMerchant(),'name',this.value,true); render();" />
-      </div>
-      <div class="field"><label>${reviewBadge(false)} 商家介紹</label>
-        <textarea onchange="updateMerchantField(myMerchant(),'intro',this.value,false); render();">${esc(m.intro)}</textarea>
-      </div>
-      <div class="field"><label>${reviewBadge(false)} 聯絡電話</label>
-        <input type="text" value="${esc(m.phone)}" onchange="updateMerchantField(myMerchant(),'phone',this.value,false); render();" />
-      </div>
-      <div class="field"><label>${reviewBadge(false)} 官網</label>
-        <input type="text" value="${esc(m.website||'')}" onchange="updateMerchantField(myMerchant(),'website',this.value,false); render();" />
-      </div>
+      <div class="field"><label>商家名稱</label><input type="text" value="${esc(m.name)}" onchange="updateMerchantFieldImmediate(myMerchant(),'name',this.value); render();" /></div>
+      <div class="field"><label>商家介紹</label><textarea onchange="updateMerchantFieldImmediate(myMerchant(),'intro',this.value); render();">${esc(m.intro)}</textarea></div>
+      <div class="field"><label>聯絡電話</label><input type="text" value="${esc(m.phone)}" onchange="updateMerchantFieldImmediate(myMerchant(),'phone',this.value); render();" /></div>
+      <div class="field"><label>官網</label><input type="text" value="${esc(m.website||'')}" onchange="updateMerchantFieldImmediate(myMerchant(),'website',this.value); render();" /></div>
     </div>
-    ${m.pendingChange? `<div class="notice warn"><span class="ic">⏳</span><div>有欄位修改待管理員審核：${Object.keys(m.pendingChange).join('、')}</div></div>`:''}
-
     <div class="section-title" style="font-size:12.5px;">主體資料（統編／證件）</div>
     <div class="card stack">
-      <div class="field"><label>${reviewBadge(true)} 統一編號</label>
-        <input type="text" value="${esc(pending.taxId??(m.taxId||''))}" onchange="updateMerchantField(myMerchant(),'taxId',this.value,true); render();" />
-      </div>
-      <div class="row between">
-        <span style="font-size:12px;color:var(--ink-soft);">營業登記證明</span>
-        ${m.businessRegUploaded? `<span class="pill tone-success">✓ 已上傳</span>` : `<span class="pill tone-warning">尚未上傳</span>`}
-      </div>
-      <div class="row between">
-        <span style="font-size:12px;color:var(--ink-soft);">負責人身分證件</span>
-        ${m.ownerIdUploaded? `<span class="pill tone-success">✓ 已上傳（僅遮罩顯示）</span>` : `<span class="pill tone-warning">尚未上傳</span>`}
-      </div>
-      <div class="hint">統編與證件屬敏感資料，異動須重新審核；證件僅平台管理員可於授權後查看（12.1）。</div>
+      <div class="field"><label>統一編號</label><input type="text" value="${esc(m.taxId||'')}" onchange="updateMerchantFieldImmediate(myMerchant(),'taxId',this.value); render();" /></div>
+      <div class="row between"><span style="font-size:12px;color:var(--ink-soft);">營業登記證明</span>${m.businessRegUploaded? `<span class="pill tone-success">✓ 已上傳</span>` : `<span class="pill tone-warning">尚未上傳</span>`}</div>
+      <div class="row between"><span style="font-size:12px;color:var(--ink-soft);">負責人身分證件</span>${m.ownerIdUploaded? `<span class="pill tone-success">✓ 已上傳（僅遮罩顯示）</span>` : `<span class="pill tone-warning">尚未上傳</span>`}</div>
+      <div class="hint">Phase 1：統編與證件異動同樣即時生效，僅平台管理員可於授權後查看證件（12.1）。</div>
     </div>
   </div>`;
 }
@@ -2016,12 +2178,12 @@ function merchantTabBranches(m){
   return `<div class="stack">
     ${m.branches.map(b=>`
       <div class="card stack">
-        <div class="row between"><b style="font-size:13px;">${esc(b.name)}</b><span class="badge-req req-review">新增／刪除須重審</span></div>
-        <div class="field"><label>${reviewBadge(false)} 營業時間</label><input type="text" value="${esc(b.hours)}" onchange="updateBranchField('${b.id}','hours',this.value)" /></div>
-        <div class="field"><label>${reviewBadge(false)} 電話</label><input type="text" value="${esc(b.phone)}" onchange="updateBranchField('${b.id}','phone',this.value)" /></div>
+        <div class="row between"><b style="font-size:13px;">${esc(b.name)}</b><span class="badge-req req-auto">Phase 1：即時生效</span></div>
+        <div class="field"><label>營業時間</label><input type="text" value="${esc(b.hours)}" onchange="updateBranchField('${b.id}','hours',this.value)" /></div>
+        <div class="field"><label>電話</label><input type="text" value="${esc(b.phone)}" onchange="updateBranchField('${b.id}','phone',this.value)" /></div>
         <div style="font-size:11.5px;color:var(--ink-faint);">${esc(b.address)}</div>
       </div>`).join('')}
-    <div class="notice info"><span class="ic">➕</span><div>新增分店需送審後由管理員核准（本 prototype 省略新增分店表單，實際規格見 06.3）。</div></div>
+    <div class="notice info"><span class="ic">➕</span><div>Phase 1 規則下分店異動即時生效（<code>MCH-05</code>）；本 prototype 省略新增分店表單，實際規格見規劃文件。</div></div>
   </div>`;
 }
 function updateBranchField(branchId, field, value){
@@ -2029,7 +2191,27 @@ function updateBranchField(branchId, field, value){
   const b = m.branches.find(x=>x.id===branchId);
   if(!b) return;
   b[field]=value;
-  audit(state.session.name,'更新分店資料（即時生效）', branchId, `${field} → ${value}`);
+  audit(state.merchantSession.email||'商家','更新分店資料（即時生效）', branchId, `${field} → ${value}`);
+  save();
+}
+function merchantTabOffers(m){
+  return `<div class="stack">
+    ${m.offers.map(o=>`
+      <div class="card stack">
+        <div class="row between"><b style="font-size:13px;">優惠項目</b><span class="badge-req req-auto">Phase 1：即時生效</span></div>
+        <div class="field"><label>名稱</label><input type="text" value="${esc(o.name)}" onchange="updateOfferField('${o.id}','name',this.value)" /></div>
+        <div class="field"><label>內容</label><textarea onchange="updateOfferField('${o.id}','content',this.value)">${esc(o.content)}</textarea></div>
+        <div class="field"><label>限制條件</label><input type="text" value="${esc(o.restriction||'')}" onchange="updateOfferField('${o.id}','restriction',this.value)" /></div>
+      </div>`).join('')}
+    <div class="notice info"><span class="ic">🎫</span><div>Phase 1 規則下優惠內容異動即時生效（<code>MCH-06</code>），本 prototype 省略新增優惠表單。</div></div>
+  </div>`;
+}
+function updateOfferField(offerId, field, value){
+  const m = myMerchant();
+  const o = m.offers.find(x=>x.id===offerId);
+  if(!o) return;
+  o[field]=value;
+  audit(state.merchantSession.email||'商家','更新優惠內容（即時生效）', offerId, `${field} → ${value}`);
   save();
 }
 
@@ -2232,18 +2414,9 @@ function adminTabSettings(){
         </div>
       </div>`).join('')}
     <div class="card stack">
-      <div style="font-weight:800;font-size:13px;">超商付款設定</div>
-      <div class="field"><label>開放預付期間（逗號分隔月數）</label>
-        <input type="text" value="${ps.conbiniPeriods.join(',')}" onchange="state.planSettings.conbiniPeriods=this.value.split(',').map(v=>Number(v.trim())).filter(Boolean); save(); render();" />
-      </div>
-      <div class="grid2">
-        <div class="field"><label>手續費（元）</label><input type="number" value="${ps.handlingFee}" onchange="state.planSettings.handlingFee=Number(this.value); save();" /></div>
-        <div class="field"><label>手續費負擔方</label>
-          <select onchange="state.planSettings.feeBearer=this.value; save();">
-            <option value="consumer" ${ps.feeBearer==='consumer'?'selected':''}>消費者負擔</option>
-            <option value="platform" ${ps.feeBearer==='platform'?'selected':''}>平台負擔</option>
-          </select>
-        </div>
+      <div style="font-weight:800;font-size:13px;">信用卡單筆扣款設定（PAY-08，決定 F：已全面移除超商）</div>
+      <div class="field"><label>開放期間（逗號分隔月數）</label>
+        <input type="text" value="${ps.singleChargePeriods.join(',')}" onchange="state.planSettings.singleChargePeriods=this.value.split(',').map(v=>Number(v.trim())).filter(Boolean); save(); render();" />
       </div>
     </div>
     <div class="notice warn"><span class="ic">⚠️</span><div>若進階方案上線時沒有實質差異，應暫停公開販售，避免相同權益出現不同價格（02.1 待營運決定）。</div></div>
@@ -2258,17 +2431,6 @@ function adminTabAudit(){
       ${list.map(l=>`<tr><td class="tnum">${fmtDateTime(l.at)}</td><td>${esc(l.actor)}</td><td>${esc(l.action)}</td><td class="tnum">${esc(l.target)}</td><td>${esc(l.detail)}</td></tr>`).join('') || `<tr><td colspan="5">尚無稽核紀錄</td></tr>`}
     </tbody>
   </table></div>`;
-}
-function merchantTabOffers(m){
-  return `<div class="stack">
-    ${m.offers.map(o=>`
-      <div class="card stack">
-        <div class="row between"><b style="font-size:13px;">${esc(o.name)}</b><span class="badge-req req-review">須重新審核</span></div>
-        <div style="font-size:12px;color:var(--ink-soft);">${esc(o.content)}</div>
-        ${o.restriction?`<div style="font-size:11px;color:var(--ink-faint);">限制：${esc(o.restriction)}</div>`:''}
-      </div>`).join('')}
-    <div class="notice info"><span class="ic">ℹ️</span><div>新增、更換、期間、限制或適用分店的變更皆須重新審核（06.3）；查看目前發布版無須送審。</div></div>
-  </div>`;
 }
 function merchantTabCampaigns(m){
   const draft = m.pendingCampaign;
